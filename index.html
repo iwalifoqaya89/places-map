@@ -208,13 +208,14 @@
 
     <!-- Плавающие кнопки действий справа внизу -->
     <div id="fabGroup" class="fab-group">
-      <button id="randomPlaceBtn" class="fab fab-secondary glass" type="button" title="Куда пойдём сегодня? Случайный выбор" aria-label="Случайное место">
+      <button id="activityFeedBtn" class="fab fab-secondary glass" type="button" title="Лента обновлений" aria-label="Лента обновлений">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
-          <path d="M19 3v3M20.5 4.5h-3M5 17v3M6.5 18.5h-3"/>
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
         </svg>
+        <span id="activityBadge" class="fab-badge hidden">0</span>
       </button>
-      <button id="locateBtn" class="fab fab-secondary glass" type="button" title="Центрировать карту" aria-label="Моё местоположение">
+      <button id="locateBtn" class="fab fab-secondary glass" type="button" title="Моё местоположение" aria-label="Моё местоположение">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/>
           <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
@@ -274,6 +275,25 @@
     <aside id="placeSheet" class="sheet-panel hidden" aria-modal="true" role="dialog">
       <div class="sheet-handle"></div>
       <div class="sheet-content" id="placeSheetContent"></div>
+    </aside>
+
+    <!-- Лента обновлений пары -->
+    <aside id="activitySheet" class="sheet-panel hidden" aria-modal="true" role="dialog">
+      <div class="sheet-handle"></div>
+      <div class="sheet-content">
+        <div class="sheet-header">
+          <div>
+            <h2>Лента обновлений</h2>
+            <div class="muted small" style="margin-top:2px;">Последние действия Жени и Викули</div>
+          </div>
+          <button class="icon-btn" id="activityCloseBtn" type="button" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+        <div id="activityFeedList" class="activity-feed-list"></div>
+      </div>
     </aside>
 
     <!-- Форма добавления / редактирования места -->

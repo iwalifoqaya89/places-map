@@ -66,6 +66,7 @@
     tournaments: {},
     selectedPodiumCat: null,
     activeDuel: null,
+    activityFeed: [],
   };
 
   const el = {
@@ -97,7 +98,11 @@
     tournamentCloseBtn: document.getElementById('tournamentCloseBtn'),
     tournamentBody: document.getElementById('tournamentBody'),
     fabGroup: document.getElementById('fabGroup'),
-    randomPlaceBtn: document.getElementById('randomPlaceBtn'),
+    activityFeedBtn: document.getElementById('activityFeedBtn'),
+    activityBadge: document.getElementById('activityBadge'),
+    activitySheet: document.getElementById('activitySheet'),
+    activityCloseBtn: document.getElementById('activityCloseBtn'),
+    activityFeedList: document.getElementById('activityFeedList'),
     locateBtn: document.getElementById('locateBtn'),
     addPlaceFab: document.getElementById('addPlaceFab'),
     pickerOverlay: document.getElementById('pickerOverlay'),
@@ -414,6 +419,183 @@
     }
   }
 
+  // ---- Лента обновлений пары ----
+  function getEffectiveActivityFeed() {
+    if (Array.isArray(state.activityFeed) && state.activityFeed.length) {
+      return state.activityFeed;
+    }
+    // Если лента ещё не заполнялась (события были до обновления) — соберём стартовую историю из текущих мест
+    const seed = [];
+    state.places.forEach((p) => {
+      seed.push({
+        id: 'seed-p-' + p.id,
+        actorId: p.createdBy || 'partner1',
+        action: 'add',
+        placeId: p.id,
+        placeName: p.name,
+        status: p.status,
+        detail: '',
+        createdAt: p.createdAt,
+      });
+      (p.comments || []).forEach((c) => {
+        seed.push({
+          id: 'seed-c-' + c.id,
+          actorId: c.author || 'partner1',
+          action: 'comment',
+          placeId: p.id,
+          placeName: p.name,
+          detail: c.text,
+          createdAt: c.createdAt,
+        });
+      });
+    });
+    return seed.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 30);
+  }
+
+  function updateActivityBadge() {
+    const prefs = window.PlacesStorage.loadPrefs();
+    const lastSeen = prefs.lastFeedSeenAt ? new Date(prefs.lastFeedSeenAt).getTime() : 0;
+    const feed = getEffectiveActivityFeed();
+    const unread = feed.filter((item) => {
+      if (item.actorId === state.currentPartner) return false;
+      const ts = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+      return ts > lastSeen;
+    }).length;
+
+    if (unread > 0) {
+      el.activityBadge.textContent = unread > 9 ? '9+' : String(unread);
+      el.activityBadge.classList.remove('hidden');
+    } else {
+      el.activityBadge.classList.add('hidden');
+    }
+  }
+
+  function pushActivityEvent(entry) {
+    const item = {
+      id: 'act-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      actorId: state.currentPartner,
+      createdAt: new Date().toISOString(),
+      ...entry,
+    };
+    const base = getEffectiveActivityFeed();
+    const next = [item, ...base].slice(0, 40);
+    state.activityFeed = next;
+    updateActivityBadge();
+    window.PlacesStorage.setCoupleState('activity_feed', { items: next }).catch((err) => {
+      console.warn('Не удалось сохранить событие в ленту:', err);
+    });
+  }
+
+  function renderActivityFeed() {
+    const partners = getPartners();
+    const prefs = window.PlacesStorage.loadPrefs();
+    const lastSeen = prefs.lastFeedSeenAt ? new Date(prefs.lastFeedSeenAt).getTime() : 0;
+    const feed = getEffectiveActivityFeed();
+
+    if (!feed.length) {
+      el.activityFeedList.innerHTML = `
+        <div class="empty-state" style="padding:32px 16px;">
+          <div class="empty-state-title">Пока всё тихо</div>
+          <p class="small">Здесь будут появляться новые места, реакции, шпаргалки и комментарии Жени и Викули.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const ACTION_ICON = {
+      add: '📍',
+      status: '✨',
+      secret_review: '🔒',
+      reveal_review: '🎉',
+      review: '⭐',
+      reaction: '❤️',
+      comment: '💬',
+      photo: '📸',
+      favorite: '🍽️',
+      tournament: '🏆',
+    };
+
+    el.activityFeedList.innerHTML = feed.map((it) => {
+      const actor = partners[it.actorId] || partners.partner1;
+      const avClass = it.actorId === 'partner1' ? 'avatar-p1' : 'avatar-p2';
+      const ts = it.createdAt ? new Date(it.createdAt).getTime() : 0;
+      const isUnread = it.actorId !== state.currentPartner && ts > lastSeen;
+      const emoji = it.action === 'reaction' && it.detail ? escapeHtml(it.detail) : (ACTION_ICON[it.action] || '✨');
+      const nameHtml = `<b>${escapeHtml(actor.name)}</b>`;
+      const placeHtml = it.placeName ? `<b>${escapeHtml(it.placeName)}</b>` : '';
+
+      let line = '';
+      let sub = '';
+      if (it.action === 'add') {
+        const st = STATUS_META[it.status]?.short || 'на карту';
+        line = `${nameHtml} добавил(а) ${placeHtml} (${st})`;
+        sub = it.detail ? `«${it.detail}»` : '';
+      } else if (it.action === 'status') {
+        const st = STATUS_META[it.status]?.label || '';
+        line = `${nameHtml} перенёс(ла) ${placeHtml} в «${st}»`;
+      } else if (it.action === 'secret_review') {
+        line = `${nameHtml} поставил(а) тайную оценку ${placeHtml}`;
+        sub = 'Поставь свою, чтобы раскрыть впечатления ✨';
+      } else if (it.action === 'reveal_review') {
+        line = `Оценки ${placeHtml} раскрыты!`;
+        sub = it.detail || '';
+      } else if (it.action === 'review') {
+        line = `${nameHtml} обновил(а) отзыв о ${placeHtml}`;
+        sub = it.detail ? `«${it.detail}»` : '';
+      } else if (it.action === 'reaction') {
+        line = `${nameHtml} отреагировал(а) на ${placeHtml}`;
+      } else if (it.action === 'comment') {
+        line = `${nameHtml} прокомментировал(а) ${placeHtml}`;
+        sub = it.detail ? `«${it.detail}»` : '';
+      } else if (it.action === 'photo') {
+        line = `${nameHtml} добавил(а) фото к ${placeHtml}`;
+      } else if (it.action === 'favorite') {
+        line = `${nameHtml} добавил(а) в шпаргалку ${placeHtml}`;
+        sub = it.detail || '';
+      } else if (it.action === 'tournament') {
+        line = `${nameHtml} прошёл(ла) турнир «${escapeHtml(it.categoryLabel || '')}»`;
+        sub = it.detail ? `Топ-1: ${it.detail}` : '';
+      }
+
+      return `
+        <div class="activity-item ${isUnread ? 'is-unread' : ''}" data-act-place="${escapeHtml(it.placeId || '')}" data-act-type="${escapeHtml(it.action || '')}">
+          <span class="avatar-dot ${avClass}">${escapeHtml(actor.initial)}</span>
+          <div class="activity-body">
+            <div class="activity-text">${line}</div>
+            ${sub ? `<div class="activity-detail">${escapeHtml(sub)}</div>` : ''}
+            <div class="activity-time">${formatTime(it.createdAt)}</div>
+          </div>
+          <span class="activity-emoji">${emoji}</span>
+        </div>
+      `;
+    }).join('');
+
+    el.activityFeedList.querySelectorAll('.activity-item').forEach((row) => {
+      row.addEventListener('click', () => {
+        const pid = row.dataset.actPlace;
+        const type = row.dataset.actType;
+        closeAllSheets();
+        if (type === 'tournament') {
+          setViewMode('memories');
+          return;
+        }
+        if (pid && state.places.some((p) => p.id === pid)) {
+          setViewMode('map');
+          openPlaceById(pid, true);
+        }
+      });
+    });
+
+    // Отмечаем ленту прочитанной
+    window.PlacesStorage.savePrefs({ lastFeedSeenAt: new Date().toISOString() });
+    updateActivityBadge();
+  }
+
+  function openActivitySheet() {
+    renderActivityFeed();
+    openSheet(el.activitySheet);
+  }
+
   function notifyAction({ action, place, rating, otherRating, note, reaction, commentText, favoriteText, categoryLabel, winnerName }) {
     const actor = getPartner(state.currentPartner);
     const receiver = getPartner(getOtherPartnerId(state.currentPartner));
@@ -448,6 +630,24 @@
     }
 
     if (text) {
+      // Записываем событие в общую ленту обновлений пары (без спойлера для secret_review!)
+      let feedDetail = '';
+      if (action === 'add' || action === 'review') feedDetail = note || '';
+      else if (action === 'reveal_review') feedDetail = `★ ${rating} и ★ ${otherRating}`;
+      else if (action === 'reaction') feedDetail = reaction || '❤️';
+      else if (action === 'comment') feedDetail = commentText || '';
+      else if (action === 'favorite') feedDetail = favoriteText || '';
+      else if (action === 'tournament') feedDetail = winnerName || '';
+
+      pushActivityEvent({
+        action,
+        placeId: place?.id || '',
+        placeName: place?.name || '',
+        status: place?.status || '',
+        categoryLabel: categoryLabel || '',
+        detail: feedDetail,
+      });
+
       showTelegramNotificationPreview(`Уведомление → ${receiver.name}`, text);
       window.PlacesStorage.sendTelegramNotification({
         actorId: state.currentPartner,
@@ -1777,6 +1977,7 @@
   function closeAllSheets(clearSelection = true) {
     el.sheetBackdrop.classList.add('hidden');
     el.placeSheet.classList.add('hidden');
+    el.activitySheet.classList.add('hidden');
     el.formSheet.classList.add('hidden');
     el.settingsSheet.classList.add('hidden');
     state.confirmDeleteId = null;
@@ -1976,6 +2177,7 @@
       btn.addEventListener('click', () => {
         state.currentPartner = btn.dataset.partner;
         haptic('light');
+        updateActivityBadge();
         renderAll();
       });
     });
@@ -2038,19 +2240,12 @@
       }
     });
 
-    el.randomPlaceBtn.addEventListener('click', () => {
-      const candidates = state.places.filter((p) => p.status === 'wishlist');
-      const pool = candidates.length ? candidates : state.places;
-      if (!pool.length) {
-        showMiniToast('Добавьте хотя бы одно место в «Хотим»');
-        return;
-      }
-      const chosen = pool[Math.floor(Math.random() * pool.length)];
-      haptic('medium');
-      setViewMode('map');
-      openPlaceById(chosen.id, true);
-      showMiniToast(`Идея на сегодня: ${chosen.name}`);
+    el.activityFeedBtn.addEventListener('click', () => {
+      haptic('light');
+      openActivitySheet();
     });
+
+    el.activityCloseBtn.addEventListener('click', closeAllSheets);
 
     // Закрытие по Esc
     document.addEventListener('keydown', (e) => {
@@ -2217,11 +2412,20 @@
 
     state.places = await window.PlacesStorage.getAll();
     state.tournaments = (await window.PlacesStorage.getCoupleState('tournaments')) || {};
+    const savedFeed = await window.PlacesStorage.getCoupleState('activity_feed');
+    state.activityFeed = Array.isArray(savedFeed?.items) ? savedFeed.items : [];
+    updateActivityBadge();
 
     window.PlacesStorage.onCoupleStateChange((key, value) => {
       if (key === 'tournaments') {
         state.tournaments = value || {};
         if (state.viewMode === 'memories') renderMemories();
+      } else if (key === 'activity_feed') {
+        state.activityFeed = Array.isArray(value?.items) ? value.items : [];
+        updateActivityBadge();
+        if (!el.activitySheet.classList.contains('hidden')) {
+          renderActivityFeed();
+        }
       }
     });
 
