@@ -144,10 +144,17 @@
     return prefKey || cfgKey || '';
   }
 
-  function getActiveYandexSearchKey() {
+  function getActiveYandexSuggestKey() {
     const prefs = window.PlacesStorage.loadPrefs();
-    const prefKey = (prefs.yandexSearchApiKey || '').trim();
-    const cfgKey = (window.APP_CONFIG.yandexSearchApiKey || '').trim();
+    const prefKey = (prefs.yandexSuggestApiKey || '').trim();
+    const cfgKey = (window.APP_CONFIG.yandexSuggestApiKey || '').trim();
+    return prefKey || cfgKey || '';
+  }
+
+  function getActiveYandexGeocoderKey() {
+    const prefs = window.PlacesStorage.loadPrefs();
+    const prefKey = (prefs.yandexGeocoderApiKey || '').trim();
+    const cfgKey = (window.APP_CONFIG.yandexGeocoderApiKey || '').trim();
     return prefKey || cfgKey || '';
   }
 
@@ -776,7 +783,8 @@
       .slice(0, 3);
 
     const mapMatches = await window.MapAdapter.search(q, {
-      yandexSearchApiKey: getActiveYandexSearchKey(),
+      yandexSuggestApiKey: getActiveYandexSuggestKey(),
+      yandexGeocoderApiKey: getActiveYandexGeocoderKey(),
     });
 
     if (!localMatches.length && !mapMatches.length) {
@@ -820,10 +828,13 @@
     });
 
     el.searchResults.querySelectorAll('[data-search-new]').forEach((row) => {
-      row.addEventListener('click', () => {
-        const m = mapMatches[Number(row.dataset.searchNew)];
+      row.addEventListener('click', async () => {
+        const raw = mapMatches[Number(row.dataset.searchNew)];
         hideSearchResults();
         setViewMode('map');
+        const m = await window.MapAdapter.resolveSearchItem(raw, {
+          yandexGeocoderApiKey: getActiveYandexGeocoderKey(),
+        });
         window.MapAdapter.flyTo(m.lat, m.lng, 16);
         openFormForCreate({ lat: m.lat, lng: m.lng, name: m.name, address: m.address });
       });
@@ -1051,7 +1062,7 @@
     el.settingsBtn.addEventListener('click', () => {
       const partners = getPartners();
       el.settingsYandexKey.value = getActiveYandexKey();
-      el.settingsYandexSearchKey.value = getActiveYandexSearchKey();
+      el.settingsYandexSearchKey.value = getActiveYandexSuggestKey();
       el.settingsName1.value = partners.partner1.name;
       el.settingsName2.value = partners.partner2.name;
       el.settingsSyncInfo.textContent =
@@ -1081,9 +1092,9 @@
 
     el.saveYandexSearchKeyBtn.addEventListener('click', () => {
       const key = el.settingsYandexSearchKey.value.trim();
-      window.PlacesStorage.savePrefs({ yandexSearchApiKey: key });
+      window.PlacesStorage.savePrefs({ yandexSuggestApiKey: key });
       closeAllSheets();
-      showMiniToast(key ? 'Яндекс Поиск подключён' : 'Используется стандартный поиск');
+      showMiniToast(key ? 'Яндекс Геосаджест подключён' : 'Используется стандартный поиск');
     });
 
     el.saveNamesBtn.addEventListener('click', () => {

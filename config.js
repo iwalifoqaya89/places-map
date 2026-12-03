@@ -7,11 +7,13 @@ window.APP_CONFIG = {
   defaultCenter: [56.8378, 60.6005],
   defaultZoom: 14,
 
-  // API-ключ Яндекс Карт JS API 2.1
+  // Бесплатные ключи Яндекс Карт (0 ₽):
+  // 1. JavaScript API — сама карта
   yandexMapsApiKey: '652ef7ee-0d98-43e8-97c3-32039deb47f1',
-
-  // API-ключ «API Поиска по организациям» Яндекса (опционально, бесплатный тариф до 500 запр./день)
-  yandexSearchApiKey: '',
+  // 2. API Геосаджеста — поиск кафе, ресторанов, парков и адресов строго по текущему городу
+  yandexSuggestApiKey: 'b92d7553-813b-4c61-b97e-fa3600523a7c',
+  // 3. API Геокодера — точные координаты найденных мест и автоопределение адреса по клику
+  yandexGeocoderApiKey: 'd5a3baa6-b370-45b3-99e0-ac1adf05fa33',
 
   // Пара: в Telegram Mini App пользователь определяется автоматически по telegramId или username
   partners: {

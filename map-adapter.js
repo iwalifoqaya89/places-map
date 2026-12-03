@@ -335,39 +335,128 @@ window.MapAdapter = (() => {
     return out;
   }
 
+  function isInsideBbox(lat, lng, box) {
+    return lat >= box.minLat && lat <= box.maxLat && lng >= box.minLng && lng <= box.maxLng;
+  }
+
   function getSearchBbox() {
     const [cLat, cLng] = getCenter();
-    // По умолчанию широкая область вокруг центра карты (для Екб ~35x35 км)
+    // Строго в пределах текущего города и ближайшего пригорода (~45x40 км вокруг центра карты)
     return {
       cLat,
       cLng,
-      minLng: cLng - 0.35,
-      minLat: cLat - 0.22,
-      maxLng: cLng + 0.35,
-      maxLat: cLat + 0.22,
+      minLng: cLng - 0.36,
+      minLat: cLat - 0.24,
+      maxLng: cLng + 0.36,
+      maxLat: cLat + 0.24,
     };
   }
 
-  async function searchYandexOrgs(q, apiKey) {
-    const { cLat, cLng } = getSearchBbox();
-    const url = `https://search-maps.yandex.ru/v1/?apikey=${encodeURIComponent(apiKey)}&text=${encodeURIComponent(q)}&lang=ru_RU&ll=${cLng},${cLat}&spn=0.45,0.32&results=8`;
+  async function searchYandexSuggest(q, suggestKey) {
+    const box = getSearchBbox();
+    const bboxStr = `${box.minLng.toFixed(4)},${box.minLat.toFixed(4)}~${box.maxLng.toFixed(4)},${box.maxLat.toFixed(4)}`;
+    // strict_bounds=1 строго ограничивает выдачу Екатеринбургом / текущей областью карты (без чужих городов!)
+    const url =
+      `https://suggest-maps.yandex.ru/v1/suggest` +
+      `?apikey=${encodeURIComponent(suggestKey)}` +
+      `&text=${encodeURIComponent(q)}` +
+      `&lang=ru&results=8&types=biz,geo` +
+      `&bbox=${encodeURIComponent(bboxStr)}&strict_bounds=1` +
+      `&attrs=uri&print_address=1`;
+
     const resp = await fetch(url);
     if (!resp.ok) return [];
     const data = await resp.json();
-    return (data.features || []).map((f) => {
-      const [lng, lat] = f.geometry?.coordinates || [];
-      const props = f.properties || {};
-      const meta = props.CompanyMetaData || {};
-      const cat = meta.Categories?.[0]?.name;
-      const addr = meta.address || props.description || '';
+
+    return (data.results || []).map((r) => {
+      const title = r.title?.text || q;
+      const subtitle = r.subtitle?.text || '';
+      const formatted = r.address?.formatted_address || '';
+      // Оставляем короткий читаемый адрес без "Россия, Свердловская область, Екатеринбург,"
+      const cleanAddr = formatted
+        .replace(/^Россия,\s*/i, '')
+        .replace(/^Свердловская область,\s*/i, '')
+        .replace(/^Екатеринбург,\s*/i, '')
+        .trim();
+      const subParts = [];
+      if (subtitle && !cleanAddr.toLowerCase().includes(subtitle.toLowerCase())) {
+        subParts.push(subtitle);
+      }
+      if (cleanAddr) subParts.push(cleanAddr);
+
       return {
-        name: props.name || q,
-        address: [cat, addr].filter(Boolean).join(' · '),
-        lat: Number(lat),
-        lng: Number(lng),
-        priority: 3,
+        name: title,
+        address: subParts.join(' · ') || formatted,
+        fullAddress: formatted || title,
+        uri: r.uri || '',
+        lat: null,
+        lng: null,
+        priority: 4,
       };
     });
+  }
+
+  async function geocodeYandex(queryOrUri, geocoderKey, { isUri = false } = {}) {
+    if (!geocoderKey) return null;
+    const box = getSearchBbox();
+    const bboxStr = `${box.minLng.toFixed(4)},${box.minLat.toFixed(4)}~${box.maxLng.toFixed(4)},${box.maxLat.toFixed(4)}`;
+    const param = isUri
+      ? `uri=${encodeURIComponent(queryOrUri)}`
+      : `geocode=${encodeURIComponent(queryOrUri)}&bbox=${encodeURIComponent(bboxStr)}&rspn=1`;
+    const url = `https://geocode-maps.yandex.ru/1.x/?apikey=${encodeURIComponent(geocoderKey)}&${param}&format=json&results=1&lang=ru_RU`;
+
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const member = data?.response?.GeoObjectCollection?.featureMember?.[0]?.GeoObject;
+    if (!member) return null;
+    const pos = member.Point?.pos;
+    if (!pos) return null;
+    const [lng, lat] = pos.split(' ').map(Number);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    const shortAddr = member.name || member.metaDataProperty?.GeocoderMetaData?.text || '';
+    return { lat, lng, address: shortAddr };
+  }
+
+  async function resolveSearchItem(item, { yandexGeocoderApiKey = '' } = {}) {
+    if (Number.isFinite(item.lat) && Number.isFinite(item.lng)) {
+      return item;
+    }
+
+    const gKey = (yandexGeocoderApiKey || window.APP_CONFIG?.yandexGeocoderApiKey || '').trim();
+    if (gKey) {
+      if (item.uri) {
+        try {
+          const hit = await geocodeYandex(item.uri, gKey, { isUri: true });
+          if (hit) {
+            return {
+              ...item,
+              lat: hit.lat,
+              lng: hit.lng,
+              address: item.address || hit.address,
+            };
+          }
+        } catch (e) {
+          console.warn('Geocode by URI failed:', e);
+        }
+      }
+      try {
+        const hit = await geocodeYandex(item.fullAddress || item.address || item.name, gKey, { isUri: false });
+        if (hit) {
+          return { ...item, lat: hit.lat, lng: hit.lng };
+        }
+      } catch (e) {
+        console.warn('Geocode by address failed:', e);
+      }
+    }
+
+    // Фоллбэк координат, если геокодер Яндекса временно недоступен
+    const fallback = await searchPhoton(item.fullAddress || item.address || item.name, true);
+    if (fallback.length) {
+      return { ...item, lat: fallback[0].lat, lng: fallback[0].lng };
+    }
+    const [cLat, cLng] = getCenter();
+    return { ...item, lat: cLat, lng: cLng };
   }
 
   async function searchPhoton(q, bounded = true) {
@@ -421,7 +510,7 @@ window.MapAdapter = (() => {
     });
   }
 
-  async function search(query, { yandexSearchApiKey = '' } = {}) {
+  async function search(query, { yandexSuggestApiKey = '', yandexGeocoderApiKey = '' } = {}) {
     const q = (query || '').trim();
     if (!q) return [];
 
@@ -437,22 +526,34 @@ window.MapAdapter = (() => {
       }];
     }
 
-    const searchKey = (yandexSearchApiKey || '').trim();
-    const cacheKey = `${searchKey ? 'ys' : 'osm'}:${q.toLowerCase()}`;
+    const suggestKey = (yandexSuggestApiKey || window.APP_CONFIG?.yandexSuggestApiKey || '').trim();
+    const geocoderKey = (yandexGeocoderApiKey || window.APP_CONFIG?.yandexGeocoderApiKey || '').trim();
+    const box = getSearchBbox();
+    const cacheKey = `${suggestKey ? 'ysug' : 'osm'}:${box.cLat.toFixed(2)},${box.cLng.toFixed(2)}:${q.toLowerCase()}`;
     if (geocodeCache.has(cacheKey)) return geocodeCache.get(cacheKey);
 
     let items = [];
 
-    // 2. Если есть ключ «API Поиска по организациям» Яндекса — ищем в первую очередь там!
-    if (searchKey) {
+    // 2. Яндекс Геосаджест (организации + адреса строго внутри Екатеринбурга / текущей области карты)
+    if (suggestKey) {
       try {
-        items = await searchYandexOrgs(q, searchKey);
+        items = await searchYandexSuggest(q, suggestKey);
       } catch (e) {
-        console.warn('Ошибка Яндекс Поиска по организациям:', e);
+        console.warn('Ошибка Яндекс Геосаджеста:', e);
       }
     }
 
-    // 3. Комбинированный быстрый поиск по области карты (Photon + Nominatim bounded)
+    // 2b. Если Геосаджест пуст — пробуем Яндекс Геокодер строго в bbox
+    if (!items.length && geocoderKey) {
+      try {
+        const hit = await geocodeYandex(q, geocoderKey, { isUri: false });
+        if (hit && isInsideBbox(hit.lat, hit.lng, box)) {
+          items = [{ name: hit.address || q, address: hit.address, lat: hit.lat, lng: hit.lng }];
+        }
+      } catch (_) {}
+    }
+
+    // 3. Строго локальный запасной поиск по текущему городу (без чужих городов)
     if (!items.length) {
       const [ph, nom] = await Promise.allSettled([
         searchPhoton(q, true),
@@ -461,22 +562,10 @@ window.MapAdapter = (() => {
       const combined = [
         ...(ph.status === 'fulfilled' ? ph.value : []),
         ...(nom.status === 'fulfilled' ? nom.value : []),
-      ];
-
-      // Если внутри города пусто (например, ищут место в отпуске) — расширяем поиск шире
-      if (!combined.length) {
-        const [phWide, nomWide] = await Promise.allSettled([
-          searchPhoton(q, false),
-          searchNominatim(q, false),
-        ]);
-        combined.push(
-          ...(phWide.status === 'fulfilled' ? phWide.value : []),
-          ...(nomWide.status === 'fulfilled' ? nomWide.value : []),
-        );
-      }
+      ].filter((item) => isInsideBbox(item.lat, item.lng, box));
 
       combined.sort((a, b) => (b.priority || 0) - (a.priority || 0));
-      items = dedupeSearchItems(combined).slice(0, 7);
+      items = dedupeSearchItems(combined).slice(0, 8);
     }
 
     geocodeCache.set(cacheKey, items);
@@ -484,15 +573,20 @@ window.MapAdapter = (() => {
   }
 
   async function reverseGeocode(lat, lng) {
-    const key = `${engine}:r:${lat.toFixed(4)},${lng.toFixed(4)}`;
+    const key = `rev:${lat.toFixed(4)},${lng.toFixed(4)}`;
     if (geocodeCache.has(key)) return geocodeCache.get(key);
 
     let addr = '';
-    if (engine === 'yandex' && window.ymaps) {
+    const gKey = (window.APP_CONFIG?.yandexGeocoderApiKey || '').trim();
+    if (gKey) {
       try {
-        const res = await window.ymaps.geocode([lat, lng], { results: 1 });
-        const first = res.geoObjects.get(0);
-        if (first) addr = first.properties.get('name') || first.properties.get('text') || '';
+        const url = `https://geocode-maps.yandex.ru/1.x/?apikey=${encodeURIComponent(gKey)}&geocode=${lng.toFixed(6)},${lat.toFixed(6)}&format=json&results=1&lang=ru_RU`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const data = await resp.json();
+          const member = data?.response?.GeoObjectCollection?.featureMember?.[0]?.GeoObject;
+          if (member) addr = member.name || member.metaDataProperty?.GeocoderMetaData?.text || '';
+        }
       } catch (_) {}
     }
 
@@ -526,6 +620,7 @@ window.MapAdapter = (() => {
     flyTo,
     getCenter,
     search,
+    resolveSearchItem,
     reverseGeocode,
     getEngine,
     getCategorySvg,
