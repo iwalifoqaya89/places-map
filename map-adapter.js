@@ -81,7 +81,7 @@ window.MapAdapter = (() => {
     }).addTo(map);
   }
 
-  function loadYandexScript(apiKey) {
+  function loadYandexScript(apiKey, suggestApiKey) {
     return new Promise((resolve, reject) => {
       if (window.ymaps && yandexReady) {
         resolve();
@@ -92,7 +92,8 @@ window.MapAdapter = (() => {
 
       const script = document.createElement('script');
       script.dataset.ymapsSdk = 'true';
-      script.src = `https://api-maps.yandex.ru/2.1/?apikey=${encodeURIComponent(apiKey)}&lang=ru_RU`;
+      const suggestParam = suggestApiKey ? `&suggest_apikey=${encodeURIComponent(suggestApiKey)}` : '';
+      script.src = `https://api-maps.yandex.ru/2.1/?apikey=${encodeURIComponent(apiKey)}${suggestParam}&lang=ru_RU`;
       script.async = true;
       script.onload = () => {
         if (!window.ymaps) {
@@ -129,9 +130,10 @@ window.MapAdapter = (() => {
     onMoveEndCb = onMoveEnd;
 
     const cleanKey = (yandexApiKey || '').trim();
+    const cleanSuggestKey = (window.APP_CONFIG?.yandexSuggestApiKey || '').trim();
     if (cleanKey) {
       try {
-        await loadYandexScript(cleanKey);
+        await loadYandexScript(cleanKey, cleanSuggestKey);
         engine = 'yandex';
         map = new window.ymaps.Map(containerId, {
           center,
@@ -352,47 +354,88 @@ window.MapAdapter = (() => {
     };
   }
 
-  async function searchYandexSuggest(q, suggestKey) {
+  function isNearYekaterinburg(lat, lng) {
+    return Math.abs(lat - 56.8378) < 0.6 && Math.abs(lng - 60.6005) < 0.8;
+  }
+
+  function isLocalSuggestItem(displayName, value, box) {
+    if (!isNearYekaterinburg(box.cLat, box.cLng)) return true;
+    const text = `${displayName || ''} ${value || ''}`.toLowerCase();
+    return (
+      text.includes('екатеринбург') ||
+      text.includes('свердловск') ||
+      text.includes('верхняя пышма') ||
+      text.includes('берёзовск') ||
+      text.includes('березовск') ||
+      text.includes('арамиль') ||
+      text.includes('сысерт')
+    );
+  }
+
+  async function searchYandexSuggest(q) {
     const box = getSearchBbox();
-    const bboxStr = `${box.minLng.toFixed(4)},${box.minLat.toFixed(4)}~${box.maxLng.toFixed(4)},${box.maxLat.toFixed(4)}`;
-    // strict_bounds=1 строго ограничивает выдачу Екатеринбургом / текущей областью карты (без чужих городов!)
-    const url =
-      `https://suggest-maps.yandex.ru/v1/suggest` +
-      `?apikey=${encodeURIComponent(suggestKey)}` +
-      `&text=${encodeURIComponent(q)}` +
-      `&lang=ru&results=8&types=biz,geo` +
-      `&bbox=${encodeURIComponent(bboxStr)}&strict_bounds=1` +
-      `&attrs=uri&print_address=1`;
-
-    const resp = await fetch(url);
-    if (!resp.ok) return [];
-    const data = await resp.json();
-
-    return (data.results || []).map((r) => {
-      const title = r.title?.text || q;
-      const subtitle = r.subtitle?.text || '';
-      const formatted = r.address?.formatted_address || '';
-      // Оставляем короткий читаемый адрес без "Россия, Свердловская область, Екатеринбург,"
-      const cleanAddr = formatted
-        .replace(/^Россия,\s*/i, '')
-        .replace(/^Свердловская область,\s*/i, '')
-        .replace(/^Екатеринбург,\s*/i, '')
-        .trim();
-      const subParts = [];
-      if (subtitle && !cleanAddr.toLowerCase().includes(subtitle.toLowerCase())) {
-        subParts.push(subtitle);
+    // Используем встроенный ymaps.suggest (JSONP без CORS!) с ограничением boundedBy
+    if (window.ymaps && typeof window.ymaps.suggest === 'function') {
+      try {
+        const res = await window.ymaps.suggest(q, {
+          boundedBy: [
+            [box.minLat, box.minLng],
+            [box.maxLat, box.maxLng],
+          ],
+          results: 10,
+        });
+        const filtered = (res || []).filter((item) => isLocalSuggestItem(item.displayName, item.value, box));
+        if (filtered.length) {
+          return filtered.slice(0, 8).map((item) => {
+            const rawDisplay = (item.displayName || item.value || q).trim();
+            const parts = rawDisplay.split(',').map((s) => s.trim()).filter(Boolean);
+            const title = parts[0] || q;
+            const cleanAddr = (item.value || rawDisplay)
+              .replace(/^Россия,\s*/i, '')
+              .replace(/^Свердловская область,\s*/i, '')
+              .replace(/^Екатеринбург,\s*/i, '')
+              .trim();
+            return {
+              name: title,
+              address: cleanAddr || parts.slice(1).join(', '),
+              fullAddress: item.value || rawDisplay,
+              uri: '',
+              lat: null,
+              lng: null,
+              priority: 4,
+            };
+          });
+        }
+      } catch (e) {
+        console.warn('ymaps.suggest fallback:', e);
       }
-      if (cleanAddr) subParts.push(cleanAddr);
+    }
+    return [];
+  }
 
-      return {
-        name: title,
-        address: subParts.join(' · ') || formatted,
-        fullAddress: formatted || title,
-        uri: r.uri || '',
-        lat: null,
-        lng: null,
-        priority: 4,
+  function fetchJsonp(url) {
+    return new Promise((resolve, reject) => {
+      const cbName = '__ymCb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const script = document.createElement('script');
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error('JSONP timeout'));
+      }, 6000);
+      function cleanup() {
+        clearTimeout(timer);
+        delete window[cbName];
+        script.remove();
+      }
+      window[cbName] = (data) => {
+        cleanup();
+        resolve(data);
       };
+      script.onerror = () => {
+        cleanup();
+        reject(new Error('JSONP error'));
+      };
+      script.src = `${url}&callback=${cbName}`;
+      document.head.appendChild(script);
     });
   }
 
@@ -405,9 +448,16 @@ window.MapAdapter = (() => {
       : `geocode=${encodeURIComponent(queryOrUri)}&bbox=${encodeURIComponent(bboxStr)}&rspn=1`;
     const url = `https://geocode-maps.yandex.ru/1.x/?apikey=${encodeURIComponent(geocoderKey)}&${param}&format=json&results=1&lang=ru_RU`;
 
-    const resp = await fetch(url);
-    if (!resp.ok) return null;
-    const data = await resp.json();
+    let data = null;
+    try {
+      const resp = await fetch(url);
+      if (resp.ok) data = await resp.json();
+    } catch (_) {
+      try {
+        data = await fetchJsonp(url);
+      } catch (_) {}
+    }
+    if (!data) return null;
     const member = data?.response?.GeoObjectCollection?.featureMember?.[0]?.GeoObject;
     if (!member) return null;
     const pos = member.Point?.pos;
@@ -534,38 +584,29 @@ window.MapAdapter = (() => {
 
     let items = [];
 
-    // 2. Яндекс Геосаджест (организации + адреса строго внутри Екатеринбурга / текущей области карты)
-    if (suggestKey) {
-      try {
-        items = await searchYandexSuggest(q, suggestKey);
-      } catch (e) {
-        console.warn('Ошибка Яндекс Геосаджеста:', e);
-      }
-    }
+    // 2. Встроенный Яндекс Геосаджест (ymaps.suggest через JSONP — без CORS!) + локальный поиск Екб
+    const [yaRes, phRes, nomRes] = await Promise.allSettled([
+      suggestKey ? searchYandexSuggest(q) : Promise.resolve([]),
+      searchPhoton(q, true),
+      searchNominatim(q, true),
+    ]);
 
-    // 2b. Если Геосаджест пуст — пробуем Яндекс Геокодер строго в bbox
-    if (!items.length && geocoderKey) {
-      try {
-        const hit = await geocodeYandex(q, geocoderKey, { isUri: false });
-        if (hit && isInsideBbox(hit.lat, hit.lng, box)) {
-          items = [{ name: hit.address || q, address: hit.address, lat: hit.lat, lng: hit.lng }];
-        }
-      } catch (_) {}
-    }
+    const combined = [
+      ...(yaRes.status === 'fulfilled' ? yaRes.value : []),
+      ...(phRes.status === 'fulfilled' ? phRes.value.filter((i) => isInsideBbox(i.lat, i.lng, box)) : []),
+      ...(nomRes.status === 'fulfilled' ? nomRes.value.filter((i) => isInsideBbox(i.lat, i.lng, box)) : []),
+    ];
 
-    // 3. Строго локальный запасной поиск по текущему городу (без чужих городов)
-    if (!items.length) {
-      const [ph, nom] = await Promise.allSettled([
-        searchPhoton(q, true),
-        searchNominatim(q, true),
-      ]);
-      const combined = [
-        ...(ph.status === 'fulfilled' ? ph.value : []),
-        ...(nom.status === 'fulfilled' ? nom.value : []),
-      ].filter((item) => isInsideBbox(item.lat, item.lng, box));
-
-      combined.sort((a, b) => (b.priority || 0) - (a.priority || 0));
-      items = dedupeSearchItems(combined).slice(0, 8);
+    // Дедупликация с сохранением приоритета Яндекс-подсказок и POI
+    combined.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+    const seenNames = new Set();
+    items = [];
+    for (const item of combined) {
+      const nKey = `${(item.name || '').toLowerCase().trim()}|${(item.address || '').toLowerCase().slice(0, 24)}`;
+      if (seenNames.has(nKey)) continue;
+      seenNames.add(nKey);
+      items.push(item);
+      if (items.length >= 8) break;
     }
 
     geocodeCache.set(cacheKey, items);
