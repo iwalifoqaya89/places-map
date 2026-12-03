@@ -137,6 +137,8 @@ window.PlacesStorage = (() => {
       createdBy: row.created_by || row.createdBy || 'partner1',
       createdAt: row.created_at || row.createdAt || new Date().toISOString(),
       reviews: row.reviews || {},
+      reactions: row.reactions || {},
+      comments: Array.isArray(row.comments) ? row.comments : [],
     };
   }
 
@@ -210,6 +212,8 @@ window.PlacesStorage = (() => {
         created_by: place.createdBy,
         created_at: place.createdAt,
         reviews: place.reviews || {},
+        reactions: place.reactions || {},
+        comments: Array.isArray(place.comments) ? place.comments : [],
       };
       const { error } = await sb.from('places').upsert(payload);
       if (error) throw error;
@@ -250,6 +254,8 @@ window.PlacesStorage = (() => {
         created_by: p.createdBy,
         created_at: p.createdAt,
         reviews: p.reviews || {},
+        reactions: p.reactions || {},
+        comments: p.comments || [],
       }));
       await sb.from('places').upsert(rows);
       return await getAll();

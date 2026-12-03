@@ -8,11 +8,8 @@ window.APP_CONFIG = {
   defaultZoom: 14,
 
   // Бесплатные ключи Яндекс Карт (0 ₽):
-  // 1. JavaScript API — сама карта
   yandexMapsApiKey: '652ef7ee-0d98-43e8-97c3-32039deb47f1',
-  // 2. API Геосаджеста — поиск кафе, ресторанов, парков и адресов строго по текущему городу
   yandexSuggestApiKey: 'b92d7553-813b-4c61-b97e-fa3600523a7c',
-  // 3. API Геокодера — точные координаты найденных мест и автоопределение адреса по клику
   yandexGeocoderApiKey: 'd5a3baa6-b370-45b3-99e0-ac1adf05fa33',
 
   // Пара: в Telegram Mini App пользователь определяется автоматически по telegramId или username
@@ -31,7 +28,7 @@ window.APP_CONFIG = {
       initial: 'В',
       color: '#E11D48',
       username: 'victorinya',
-      telegramId: null, // заполним числовым ID после /start от Викули в боте
+      telegramId: 491197342,
     },
   },
 
@@ -40,5 +37,5 @@ window.APP_CONFIG = {
   supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRzcmN1dWRmdGRnaGRkeGtyY2RpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyOTA2OTYsImV4cCI6MjExMTg2NjY5Nn0.Jw17_TdsEtaJwsPVaPLKsZIma0OazujY8Vd1fDW10bM',
 
   // Реальные уведомления партнёру через Supabase Edge Function (notify-partner)
-  enableTelegramNotify: false,
+  enableTelegramNotify: true,
 };

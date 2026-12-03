@@ -17,6 +17,15 @@
     other: 'Другое',
   };
 
+  const REACTION_OPTIONS = [
+    { key: '❤️', label: 'Обожаю' },
+    { key: '🔥', label: 'Хочу!' },
+    { key: '🤤', label: 'Вкусно' },
+    { key: '✨', label: 'Уютно' },
+    { key: '📸', label: 'Красиво' },
+    { key: '🥂', label: 'На свидание' },
+  ];
+
   const ICONS = {
     list: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>`,
     map: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`,
@@ -360,7 +369,23 @@
     state.notifyTimer = setTimeout(() => el.tgNotifyPreview.classList.add('hidden'), 4600);
   }
 
-  function notifyAction({ action, place, rating, note }) {
+  function formatTime(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      const today = new Date();
+      const sameDay = d.toDateString() === today.toDateString();
+      if (sameDay) {
+        return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      }
+      return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ' ' +
+        d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function notifyAction({ action, place, rating, note, reaction, commentText }) {
     const actor = getPartner(state.currentPartner);
     const receiver = getPartner(getOtherPartnerId(state.currentPartner));
     const st = STATUS_META[place.status] || STATUS_META.wishlist;
@@ -375,6 +400,10 @@
       const stars = rating ? ` · ${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}` : '';
       text = `<b>${escapeHtml(actor.name)}</b> обновил(а) отзыв о <b>${escapeHtml(place.name)}</b>${stars}`;
       if (note) text += `<br><i>«${escapeHtml(note)}»</i>`;
+    } else if (action === 'reaction') {
+      text = `${escapeHtml(reaction)} <b>${escapeHtml(actor.name)}</b> отреагировал(а) на <b>${escapeHtml(place.name)}</b>`;
+    } else if (action === 'comment') {
+      text = `<b>${escapeHtml(actor.name)}</b> написал(а) к <b>${escapeHtml(place.name)}</b>:<br><i>«${escapeHtml(commentText)}»</i>`;
     }
 
     if (text) {
@@ -387,6 +416,8 @@
         status: place.status,
         rating,
         note,
+        reaction,
+        commentText,
         placeId: place.id,
       });
     }
@@ -505,6 +536,55 @@
       </div>
     ` : '';
 
+    // Реакции пары
+    const reactionsMap = place.reactions || {};
+    const p1Reacts = Array.isArray(reactionsMap.partner1) ? reactionsMap.partner1 : [];
+    const p2Reacts = Array.isArray(reactionsMap.partner2) ? reactionsMap.partner2 : [];
+    const myReacts = state.currentPartner === 'partner1' ? p1Reacts : p2Reacts;
+
+    const reactionsHtml = REACTION_OPTIONS.map((opt) => {
+      const hasP1 = p1Reacts.includes(opt.key);
+      const hasP2 = p2Reacts.includes(opt.key);
+      const isMine = myReacts.includes(opt.key);
+      const isBoth = hasP1 && hasP2;
+      const cls = isBoth ? 'matched-both' : (isMine ? 'active-mine' : '');
+      const avatars = (hasP1 || hasP2)
+        ? `<span class="reaction-avatars">${hasP1 ? `<span class="avatar-dot avatar-p1">${escapeHtml(partners.partner1.initial)}</span>` : ''}${hasP2 ? `<span class="avatar-dot avatar-p2">${escapeHtml(partners.partner2.initial)}</span>` : ''}</span>`
+        : '';
+      return `
+        <button type="button" class="reaction-pill ${cls}" data-react="${opt.key}">
+          <span>${opt.key}</span>
+          <span class="reaction-label">${opt.label}</span>
+          ${avatars}
+        </button>
+      `;
+    }).join('');
+
+    // Комментарии пары
+    const comments = Array.isArray(place.comments) ? place.comments : [];
+    const commentsListHtml = comments.length
+      ? comments.map((c) => {
+          const author = partners[c.author] || partners.partner1;
+          const avClass = c.author === 'partner1' ? 'avatar-p1' : 'avatar-p2';
+          const isMe = c.author === state.currentPartner;
+          return `
+            <div class="comment-item">
+              <span class="avatar-dot ${avClass}">${escapeHtml(author.initial)}</span>
+              <div class="comment-bubble ${isMe ? 'is-me' : ''}">
+                <div class="comment-head">
+                  <span class="comment-author">${escapeHtml(author.name)}</span>
+                  <span class="comment-meta">
+                    <span>${formatTime(c.createdAt)}</span>
+                    ${isMe ? `<button type="button" class="comment-del-btn" data-del-comment="${c.id}" title="Удалить">✕</button>` : ''}
+                  </span>
+                </div>
+                <div class="comment-text">${escapeHtml(c.text)}</div>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `<div class="muted small" style="text-align:center;padding:4px 0;">Комментариев пока нет — напишите что-нибудь друг другу!</div>`;
+
     el.placeSheetContent.innerHTML = `
       <div class="sheet-header">
         <div>
@@ -528,11 +608,26 @@
         <button type="button" class="seg-btn ${place.status === 'disliked' ? 'active' : ''}" data-val="disliked">Не зашло</button>
       </div>
 
+      <div class="section-label"><span>Реакции</span></div>
+      <div class="reactions-bar" id="reactionsBar">${reactionsHtml}</div>
+
       <div class="section-label">
         <span>${isWishlist ? 'Заметки перед походом' : 'Оценки и заметки'}</span>
         <span>${isWishlist ? 'вишлист' : avgStr}</span>
       </div>
       <div class="reviews-stack">${reviewsHtml}</div>
+
+      <div class="section-label">
+        <span>Комментарии</span>
+        <span>${comments.length}</span>
+      </div>
+      <div class="comments-box">
+        <div class="comments-list" id="commentsList">${commentsListHtml}</div>
+        <form class="comment-form" id="commentForm">
+          <input type="text" id="commentInput" maxlength="280" placeholder="Написать комментарий…" autocomplete="off" />
+          <button type="submit" class="btn btn-primary btn-sm">Отправить</button>
+        </form>
+      </div>
 
       <div class="route-actions">
         <a class="btn btn-secondary btn-sm" href="${yandexUrl}" target="_blank" rel="noopener">${ICONS.route} Яндекс Карты</a>
@@ -546,6 +641,67 @@
     `;
 
     document.getElementById('closePlaceSheetBtn').addEventListener('click', closeAllSheets);
+
+    // Реакции
+    document.querySelectorAll('#reactionsBar [data-react]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.react;
+        const curr = { ...(place.reactions || {}) };
+        const mine = Array.isArray(curr[state.currentPartner]) ? [...curr[state.currentPartner]] : [];
+        const exists = mine.includes(key);
+        const nextMine = exists ? mine.filter((k) => k !== key) : [...mine, key];
+        curr[state.currentPartner] = nextMine;
+        const updated = { ...place, reactions: curr };
+        haptic('light');
+        savePlaceOptimistic(updated, {
+          action: 'reaction',
+          actorId: state.currentPartner,
+          placeName: updated.name,
+        });
+        if (!exists) {
+          notifyAction({ action: 'reaction', place: updated, reaction: key });
+        }
+      });
+    });
+
+    // Комментарии: отправка
+    document.getElementById('commentForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('commentInput');
+      const text = input.value.trim();
+      if (!text) return;
+      const nextComment = {
+        id: 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+        author: state.currentPartner,
+        text,
+        createdAt: new Date().toISOString(),
+      };
+      const updated = {
+        ...place,
+        comments: [...(Array.isArray(place.comments) ? place.comments : []), nextComment],
+      };
+      input.value = '';
+      haptic('light');
+      savePlaceOptimistic(updated, {
+        action: 'comment',
+        actorId: state.currentPartner,
+        placeName: updated.name,
+      });
+      notifyAction({ action: 'comment', place: updated, commentText: text });
+    });
+
+    // Комментарии: удаление своего
+    document.querySelectorAll('[data-del-comment]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cid = btn.dataset.delComment;
+        const updated = {
+          ...place,
+          comments: (place.comments || []).filter((c) => c.id !== cid),
+        };
+        haptic('light');
+        savePlaceOptimistic(updated, { action: 'edit' });
+      });
+    });
 
     document.getElementById('markVisitedBtn')?.addEventListener('click', () => {
       haptic('medium');
@@ -1051,6 +1207,8 @@
         createdBy: state.currentPartner,
         createdAt: new Date().toISOString(),
         reviews,
+        reactions: {},
+        comments: [],
       };
 
       haptic('medium');
