@@ -11,6 +11,7 @@
   const CATEGORY_META = {
     coffee: 'Кофе',
     food: 'Рестораны',
+    fastfood: 'Фастфуд',
     bar: 'Бары',
     walk: 'Прогулки',
     fun: 'Досуг',
@@ -58,6 +59,15 @@
     pickerAddress: '',
     quickAddCoords: null,
     quickAddAddress: '',
+    quickAddSeq: 0,
+    searchState: {
+      query: '',
+      localMatches: [],
+      mapMatches: [],
+      resolved: [],
+      selectedIdx: -1,
+      mapActive: false,
+    },
     formRating: 0,
     notifyTimer: null,
     miniToastTimer: null,
@@ -115,9 +125,17 @@
     pickerCancelBtn: document.getElementById('pickerCancelBtn'),
     pickerConfirmBtn: document.getElementById('pickerConfirmBtn'),
     quickAddToast: document.getElementById('quickAddToast'),
+    quickAddTitle: document.getElementById('quickAddTitle'),
     quickAddAddr: document.getElementById('quickAddAddr'),
+    quickAddNearby: document.getElementById('quickAddNearby'),
+    quickAddYandexLink: document.getElementById('quickAddYandexLink'),
     quickAddConfirmBtn: document.getElementById('quickAddConfirmBtn'),
     quickAddCloseBtn: document.getElementById('quickAddCloseBtn'),
+    searchMapDock: document.getElementById('searchMapDock'),
+    searchDockTitle: document.getElementById('searchDockTitle'),
+    searchDockListBtn: document.getElementById('searchDockListBtn'),
+    searchDockCloseBtn: document.getElementById('searchDockCloseBtn'),
+    searchDockCards: document.getElementById('searchDockCards'),
     tgNotifyPreview: document.getElementById('tgNotifyPreview'),
     tgNotifyTitle: document.getElementById('tgNotifyTitle'),
     tgNotifyText: document.getElementById('tgNotifyText'),
@@ -1772,8 +1790,21 @@
       </div>
 
       <div class="meta-row">
-        <span class="tag-badge">${catSvg} ${catName}</span>
+        <button type="button" class="tag-badge tag-badge-editable" id="toggleCatPickerBtn" title="Нажми, чтобы сменить категорию">
+          ${catSvg}
+          <span>${catName}</span>
+          <svg class="cat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
         <span>Добавил(а): ${escapeHtml(creator.name)} · ${formatDate(place.createdAt)}</span>
+      </div>
+
+      <div class="card-cat-picker hidden" id="cardCatPicker">
+        ${Object.entries(CATEGORY_META).map(([key, label]) => `
+          <button type="button" class="card-cat-opt ${place.category === key ? 'active' : ''}" data-card-cat="${key}">
+            ${window.MapAdapter.getCategorySvg(key)}
+            <span>${label}</span>
+          </button>
+        `).join('')}
       </div>
 
       ${visitedBannerHtml}
@@ -1832,6 +1863,33 @@
     `;
 
     document.getElementById('closePlaceSheetBtn').addEventListener('click', closeAllSheets);
+
+    // Быстрая смена категории в 1 клик (синхронизируется у обоих участников)
+    const toggleCatBtn = document.getElementById('toggleCatPickerBtn');
+    const cardCatPicker = document.getElementById('cardCatPicker');
+    toggleCatBtn?.addEventListener('click', () => {
+      const opening = cardCatPicker.classList.toggle('hidden');
+      toggleCatBtn.classList.toggle('open', !opening);
+      haptic('light');
+    });
+    cardCatPicker?.querySelectorAll('[data-card-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextCat = btn.dataset.cardCat;
+        if (!nextCat || nextCat === place.category) {
+          cardCatPicker.classList.add('hidden');
+          toggleCatBtn.classList.remove('open');
+          return;
+        }
+        const updated = { ...place, category: nextCat };
+        hapticSelect();
+        savePlaceOptimistic(updated, {
+          action: 'edit',
+          actorId: state.currentPartner,
+          placeName: updated.name,
+        });
+        showMiniToast(`Категория: ${CATEGORY_META[nextCat]}`);
+      });
+    });
 
     // Шпаргалка: добавление и удаление любимых блюд
     document.getElementById('favoriteForm').addEventListener('submit', (e) => {
@@ -2171,6 +2229,7 @@
   async function startPickerMode() {
     closeAllSheets();
     hideQuickAdd();
+    clearSearchMapOverlay();
     setViewMode('map');
     state.pickerActive = true;
     el.pickerOverlay.classList.remove('hidden');
@@ -2182,7 +2241,7 @@
   function stopPickerMode() {
     state.pickerActive = false;
     el.pickerOverlay.classList.add('hidden');
-    el.fabGroup.classList.remove('hidden');
+    if (!state.searchState.mapActive) el.fabGroup.classList.remove('hidden');
   }
 
   async function updatePickerLocation(lat, lng) {
@@ -2193,23 +2252,112 @@
     el.pickerAddress.textContent = addr || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   }
 
-  // ---- Быстрый клик по карте ----
+  // ---- Умный клик по недобавленному месту на карте ----
+  function findExistingPlaceMatch(name, lat, lng) {
+    const norm = (name || '').toLowerCase().replace(/[«»"']/g, '').trim();
+    return state.places.find((p) => {
+      const pNorm = (p.name || '').toLowerCase().replace(/[«»"']/g, '').trim();
+      const sameName = norm && pNorm && (pNorm === norm || (norm.length >= 4 && (pNorm.includes(norm) || norm.includes(pNorm))));
+      const dist = haversineKm(lat, lng, p.lat, p.lng);
+      return sameName && dist < 0.15;
+    }) || null;
+  }
+
   async function showQuickAdd(lat, lng) {
     if (state.pickerActive) return;
+    if (state.searchState.mapActive) clearSearchMapOverlay();
+    const seq = ++state.quickAddSeq;
     state.quickAddCoords = { lat, lng };
     state.quickAddAddress = '';
-    el.quickAddAddr.textContent = 'Определяем адрес…';
+
+    window.MapAdapter.setTempPin(lat, lng);
+    el.quickAddTitle.textContent = 'Точка на карте';
+    el.quickAddAddr.textContent = 'Определяем адрес и места рядом…';
+    el.quickAddYandexLink.href = `https://yandex.ru/maps/?pt=${lng},${lat}&z=17&l=map`;
+    el.quickAddNearby.innerHTML = `<div class="quick-nearby-loading muted small">Ищем заведения в этом здании…</div>`;
     el.quickAddToast.classList.remove('hidden');
     el.fabGroup.classList.add('hidden');
 
-    const addr = await window.MapAdapter.reverseGeocode(lat, lng);
-    state.quickAddAddress = addr;
-    el.quickAddAddr.textContent = addr || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    const { address, places: nearby } = await window.MapAdapter.findNearbyPlaces(lat, lng, {
+      yandexSuggestApiKey: getActiveYandexSuggestKey(),
+    });
+    if (seq !== state.quickAddSeq) return;
+
+    state.quickAddAddress = address;
+    el.quickAddAddr.textContent = address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+
+    if (nearby.length === 1) {
+      el.quickAddTitle.textContent = nearby[0].name;
+    } else if (nearby.length > 1) {
+      el.quickAddTitle.textContent = `В этом месте найдено: ${nearby.length}`;
+    } else {
+      el.quickAddTitle.textContent = 'Отметить это место?';
+    }
+
+    if (!nearby.length) {
+      el.quickAddNearby.innerHTML = `<div class="quick-nearby-empty muted small">Заведения рядом не подтянулись — добавь по адресу или глянь точку в Яндекс Картах.</div>`;
+      return;
+    }
+
+    el.quickAddNearby.innerHTML = nearby.map((item, idx) => {
+      const existing = findExistingPlaceMatch(item.name, item.lat || lat, item.lng || lng);
+      const catLabel = CATEGORY_META[item.category] || 'Другое';
+      const subText = item.subtitle ? `${catLabel} · ${item.subtitle}` : catLabel;
+      return `
+        <button type="button" class="quick-poi-item" data-nearby-idx="${idx}" ${existing ? `data-existing-id="${existing.id}"` : ''}>
+          <span class="quick-poi-icon">${window.MapAdapter.getCategorySvg(item.category)}</span>
+          <span class="quick-poi-text">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span>${escapeHtml(subText)}</span>
+          </span>
+          <span class="${existing ? 'tag-badge' : 'quick-poi-add'}">${existing ? 'У вас' : '＋'}</span>
+        </button>
+      `;
+    }).join('');
+
+    el.quickAddNearby.querySelectorAll('[data-nearby-idx]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        haptic('light');
+        const existingId = btn.dataset.existingId;
+        if (existingId) {
+          hideQuickAdd();
+          openPlaceById(existingId, true);
+          return;
+        }
+        const raw = nearby[Number(btn.dataset.nearbyIdx)];
+        if (!raw) return;
+        let finalLat = raw.lat || lat;
+        let finalLng = raw.lng || lng;
+        if (raw.uri) {
+          const resolved = await window.MapAdapter.resolveSearchItem(
+            { ...raw, lat: null, lng: null },
+            { yandexGeocoderApiKey: getActiveYandexGeocoderKey() }
+          );
+          if (Number.isFinite(resolved.lat) && Number.isFinite(resolved.lng)) {
+            finalLat = resolved.lat;
+            finalLng = resolved.lng;
+          }
+        }
+        hideQuickAdd();
+        window.MapAdapter.flyTo(finalLat, finalLng, 16);
+        openFormForCreate({
+          lat: finalLat,
+          lng: finalLng,
+          name: raw.name,
+          address: raw.address || address,
+          category: raw.category || 'other',
+        });
+      });
+    });
   }
 
   function hideQuickAdd() {
+    state.quickAddSeq += 1;
     el.quickAddToast.classList.add('hidden');
-    if (!state.pickerActive) el.fabGroup.classList.remove('hidden');
+    window.MapAdapter.clearTempPin();
+    if (!state.pickerActive && !state.searchState.mapActive) {
+      el.fabGroup.classList.remove('hidden');
+    }
   }
 
   // ---- Шторки и режимы ----
@@ -2267,50 +2415,174 @@
     el.listView.classList.toggle('hidden', !isList);
     el.memoriesView.classList.toggle('hidden', !isMemories);
     el.topShell.classList.toggle('compact-hidden', isMemories);
-    el.fabGroup.classList.toggle('hidden', isMemories);
+    el.fabGroup.classList.toggle('hidden', isMemories || state.searchState.mapActive);
     updateTabBarUI(mode);
 
     if (isList || isMemories) {
       closeAllSheets();
       hideQuickAdd();
       stopPickerMode();
+      if (isMemories) clearSearchMapOverlay();
     }
     if (isList) renderList(getFilteredPlaces());
     if (isMemories) renderMemories();
   }
 
-  // ---- Поиск ----
+  // ---- Поиск и показ филиалов на карте ----
   function hideSearchResults() {
     el.searchResults.classList.add('hidden');
     el.searchResults.innerHTML = '';
   }
 
-  async function runSearch(query) {
-    const q = query.trim();
-    el.searchClearBtn.classList.toggle('hidden', !q);
-    if (q.length < 2) {
-      hideSearchResults();
+  function clearSearchMapOverlay() {
+    state.searchState.mapActive = false;
+    state.searchState.selectedIdx = -1;
+    window.MapAdapter.clearSearchPins();
+    el.searchMapDock.classList.add('hidden');
+    if (!state.pickerActive && state.viewMode === 'map' && el.quickAddToast.classList.contains('hidden')) {
+      el.fabGroup.classList.remove('hidden');
+    }
+  }
+
+  function selectSearchBranch(idx, { panMap = true } = {}) {
+    const items = state.searchState.resolved;
+    const item = items[idx];
+    if (!item) return;
+    state.searchState.selectedIdx = idx;
+    window.MapAdapter.setSelectedSearchPin(idx);
+    if (panMap && Number.isFinite(item.lat) && Number.isFinite(item.lng)) {
+      window.MapAdapter.flyTo(item.lat, item.lng, 16);
+    }
+    el.searchDockCards.querySelectorAll('[data-dock-idx]').forEach((card) => {
+      const active = Number(card.dataset.dockIdx) === idx;
+      card.classList.toggle('active', active);
+      if (active) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+    });
+  }
+
+  function renderSearchMapDock() {
+    const { query, resolved, selectedIdx } = state.searchState;
+    el.searchDockTitle.textContent = `«${query}» · ${resolved.length} на карте`;
+    el.searchDockCards.innerHTML = resolved.map((m, idx) => {
+      const catLabel = CATEGORY_META[m.category] || 'Другое';
+      const yUrl = `https://yandex.ru/maps/?pt=${m.lng},${m.lat}&z=16&l=map`;
+      return `
+        <div class="search-dock-card ${idx === selectedIdx ? 'active' : ''}" data-dock-idx="${idx}">
+          <div class="search-dock-card-top">
+            <span class="search-dock-num">${idx + 1}</span>
+            <div class="search-dock-text">
+              <div class="search-dock-name">${escapeHtml(m.name)}</div>
+              <div class="search-dock-addr">${escapeHtml(m.cleanAddress || m.address || catLabel)}</div>
+            </div>
+          </div>
+          <div class="search-dock-card-btns">
+            <button type="button" class="btn btn-primary btn-sm" data-dock-add="${idx}">＋ Добавить</button>
+            <a class="btn btn-secondary btn-sm" href="${yUrl}" target="_blank" rel="noopener" data-dock-ext="1">Карты ↗</a>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    el.searchDockCards.querySelectorAll('[data-dock-idx]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-dock-add]') || e.target.closest('[data-dock-ext]')) return;
+        haptic('light');
+        selectSearchBranch(Number(card.dataset.dockIdx), { panMap: true });
+      });
+    });
+
+    el.searchDockCards.querySelectorAll('[data-dock-add]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const m = resolved[Number(btn.dataset.dockAdd)];
+        if (!m) return;
+        haptic('light');
+        clearSearchMapOverlay();
+        window.MapAdapter.flyTo(m.lat, m.lng, 16);
+        openFormForCreate({
+          lat: m.lat,
+          lng: m.lng,
+          name: m.name,
+          address: m.cleanAddress || m.address,
+          category: m.category || 'coffee',
+        });
+      });
+    });
+
+    el.searchMapDock.classList.remove('hidden');
+    el.fabGroup.classList.add('hidden');
+  }
+
+  async function showSearchOnMap() {
+    const { localMatches, mapMatches } = state.searchState;
+    if (!localMatches.length && !mapMatches.length) return;
+
+    haptic('light');
+    hideSearchResults();
+    hideQuickAdd();
+    closeAllSheets();
+    if (state.viewMode !== 'map') setViewMode('map');
+
+    if (!mapMatches.length && localMatches.length) {
+      window.MapAdapter.fitBounds(localMatches.map((p) => [p.lat, p.lng]));
+      if (localMatches.length === 1) openPlaceById(localMatches[0].id, false);
       return;
     }
 
-    el.searchResults.classList.remove('hidden');
-    el.searchResults.innerHTML = `<div class="search-result-item"><span class="muted small">Ищем…</span></div>`;
+    showMiniToast('Расставляем филиалы на карте…');
+    const resolvedRaw = await Promise.all(
+      mapMatches.slice(0, 8).map((raw) =>
+        window.MapAdapter.resolveSearchItem(raw, {
+          yandexGeocoderApiKey: getActiveYandexGeocoderKey(),
+        })
+      )
+    );
+    const resolved = resolvedRaw.filter((m) => Number.isFinite(m?.lat) && Number.isFinite(m?.lng));
+    if (!resolved.length) {
+      showMiniToast('Не удалось определить координаты филиалов');
+      return;
+    }
 
-    const localMatches = state.places
-      .filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || (p.address || '').toLowerCase().includes(q.toLowerCase()))
-      .slice(0, 3);
+    state.searchState.resolved = resolved;
+    state.searchState.selectedIdx = 0;
+    state.searchState.mapActive = true;
 
-    const mapMatches = await window.MapAdapter.search(q, {
-      yandexSuggestApiKey: getActiveYandexSuggestKey(),
-      yandexGeocoderApiKey: getActiveYandexGeocoderKey(),
+    window.MapAdapter.renderSearchPins(resolved, (idx) => {
+      haptic('light');
+      selectSearchBranch(idx, { panMap: false });
     });
+    window.MapAdapter.setSelectedSearchPin(0);
 
+    const allCoords = [
+      ...resolved.map((m) => [m.lat, m.lng]),
+      ...localMatches.map((p) => [p.lat, p.lng]),
+    ];
+    window.MapAdapter.fitBounds(allCoords);
+    renderSearchMapDock();
+  }
+
+  function renderSearchDropdown() {
+    const { localMatches, mapMatches } = state.searchState;
     if (!localMatches.length && !mapMatches.length) {
+      el.searchResults.classList.remove('hidden');
       el.searchResults.innerHTML = `<div class="search-result-item"><span class="muted small">Ничего не нашлось — можно поставить точку прямо на карте.</span></div>`;
       return;
     }
 
+    const totalCount = localMatches.length + mapMatches.length;
     const parts = [];
+    parts.push(`
+      <div class="search-map-bar">
+        <span class="small muted">Найдено: ${totalCount}</span>
+        <button type="button" class="btn btn-primary btn-sm" id="showSearchOnMapBtn">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+          Показать на карте
+        </button>
+      </div>
+    `);
+
     localMatches.forEach((p) => {
       parts.push(`
         <div class="search-result-item" data-search-existing="${p.id}">
@@ -2335,11 +2607,15 @@
       `);
     });
 
+    el.searchResults.classList.remove('hidden');
     el.searchResults.innerHTML = parts.join('');
+
+    document.getElementById('showSearchOnMapBtn')?.addEventListener('click', showSearchOnMap);
 
     el.searchResults.querySelectorAll('[data-search-existing]').forEach((row) => {
       row.addEventListener('click', () => {
         hideSearchResults();
+        clearSearchMapOverlay();
         setViewMode('map');
         openPlaceById(row.dataset.searchExisting, true);
       });
@@ -2349,6 +2625,7 @@
       row.addEventListener('click', async () => {
         const raw = mapMatches[Number(row.dataset.searchNew)];
         hideSearchResults();
+        clearSearchMapOverlay();
         setViewMode('map');
         const m = await window.MapAdapter.resolveSearchItem(raw, {
           yandexGeocoderApiKey: getActiveYandexGeocoderKey(),
@@ -2363,6 +2640,40 @@
         });
       });
     });
+  }
+
+  async function runSearch(query) {
+    const q = query.trim();
+    el.searchClearBtn.classList.toggle('hidden', !q);
+    if (q.length < 2) {
+      hideSearchResults();
+      clearSearchMapOverlay();
+      state.searchState.query = '';
+      state.searchState.localMatches = [];
+      state.searchState.mapMatches = [];
+      state.searchState.resolved = [];
+      return;
+    }
+
+    el.searchResults.classList.remove('hidden');
+    el.searchResults.innerHTML = `<div class="search-result-item"><span class="muted small">Ищем…</span></div>`;
+
+    const localMatches = state.places
+      .filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || (p.address || '').toLowerCase().includes(q.toLowerCase()))
+      .slice(0, 3);
+
+    const mapMatches = await window.MapAdapter.search(q, {
+      yandexSuggestApiKey: getActiveYandexSuggestKey(),
+      yandexGeocoderApiKey: getActiveYandexGeocoderKey(),
+    });
+
+    if (el.searchInput.value.trim() !== q) return;
+
+    state.searchState.query = q;
+    state.searchState.localMatches = localMatches;
+    state.searchState.mapMatches = mapMatches;
+    state.searchState.resolved = [];
+    renderSearchDropdown();
   }
 
   // ---- Запуск карты ----
@@ -2403,13 +2714,38 @@
     el.searchInput.addEventListener('input', () => {
       clearTimeout(state.searchDebounce);
       const val = el.searchInput.value;
-      state.searchDebounce = setTimeout(() => runSearch(val), 280);
+      state.searchDebounce = setTimeout(() => runSearch(val), 320);
+    });
+
+    el.searchInput.addEventListener('keydown', async (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(state.searchDebounce);
+        const q = el.searchInput.value.trim();
+        if (q.length < 2) return;
+        if (state.searchState.query !== q || (!state.searchState.mapMatches.length && !state.searchState.localMatches.length)) {
+          await runSearch(q);
+        }
+        el.searchInput.blur();
+        showSearchOnMap();
+      }
     });
 
     el.searchClearBtn.addEventListener('click', () => {
       el.searchInput.value = '';
       el.searchClearBtn.classList.add('hidden');
       hideSearchResults();
+      clearSearchMapOverlay();
+    });
+
+    el.searchDockListBtn.addEventListener('click', () => {
+      haptic('light');
+      renderSearchDropdown();
+    });
+
+    el.searchDockCloseBtn.addEventListener('click', () => {
+      haptic('light');
+      clearSearchMapOverlay();
     });
 
     // Сортировка в Списке

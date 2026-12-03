@@ -23,7 +23,7 @@
   <!-- Supabase JS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=16" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -114,6 +114,7 @@
           <button class="chip glass active" data-category="all" type="button">Все</button>
           <button class="chip glass" data-category="coffee" type="button">Кофе</button>
           <button class="chip glass" data-category="food" type="button">Рестораны</button>
+          <button class="chip glass" data-category="fastfood" type="button">Фастфуд</button>
           <button class="chip glass" data-category="bar" type="button">Бары</button>
           <button class="chip glass" data-category="walk" type="button">Прогулки</button>
           <button class="chip glass" data-category="fun" type="button">Досуг</button>
@@ -234,24 +235,46 @@
       </button>
     </div>
 
-    <!-- Быстрое добавление при клике на карту -->
-    <div id="quickAddToast" class="quick-add-toast glass hidden">
-      <div class="quick-add-pin-icon">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
-          <circle cx="12" cy="10" r="3"/>
-        </svg>
+    <!-- Умная карточка при клике на недобавленное место карты -->
+    <div id="quickAddToast" class="quick-add-card glass hidden">
+      <div class="quick-add-head">
+        <div class="quick-add-pin-icon">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+        </div>
+        <div class="quick-add-info">
+          <strong id="quickAddTitle">Точка на карте</strong>
+          <span id="quickAddAddr" class="muted">Определяем адрес…</span>
+        </div>
+        <button id="quickAddCloseBtn" class="icon-clear" type="button" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
       </div>
-      <div class="quick-add-info">
-        <strong>Отметить это место?</strong>
-        <span id="quickAddAddr" class="muted">Определяем адрес…</span>
+      <div id="quickAddNearby" class="quick-add-nearby"></div>
+      <div class="quick-add-footer">
+        <button id="quickAddConfirmBtn" class="btn btn-primary btn-sm" type="button">＋ Добавить по адресу</button>
+        <a id="quickAddYandexLink" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener">Яндекс Карты ↗</a>
       </div>
-      <button id="quickAddConfirmBtn" class="btn btn-primary btn-sm" type="button">Добавить</button>
-      <button id="quickAddCloseBtn" class="icon-clear" type="button" aria-label="Закрыть">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-          <path d="M18 6 6 18M6 6l12 12"/>
-        </svg>
-      </button>
+    </div>
+
+    <!-- Плавающая панель филиалов поиска на карте -->
+    <div id="searchMapDock" class="search-map-dock glass hidden">
+      <div class="search-dock-head">
+        <strong id="searchDockTitle">Результаты на карте</strong>
+        <div class="search-dock-actions">
+          <button id="searchDockListBtn" class="btn btn-secondary btn-sm" type="button">Список</button>
+          <button id="searchDockCloseBtn" class="icon-clear" type="button" aria-label="Скрыть результаты">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="searchDockCards" class="search-dock-cards"></div>
     </div>
 
     <!-- Превью Telegram-уведомления для партнёра -->
@@ -343,6 +366,7 @@
             <div class="category-grid" id="formCategoryGroup">
               <button type="button" class="cat-btn active" data-val="coffee">Кофе</button>
               <button type="button" class="cat-btn" data-val="food">Рестораны</button>
+              <button type="button" class="cat-btn" data-val="fastfood">Фастфуд</button>
               <button type="button" class="cat-btn" data-val="bar">Бары</button>
               <button type="button" class="cat-btn" data-val="walk">Прогулки</button>
               <button type="button" class="cat-btn" data-val="fun">Досуг</button>
@@ -456,9 +480,9 @@
     <canvas id="confettiCanvas" class="confetti-canvas hidden" aria-hidden="true"></canvas>
   </div>
 
-  <script src="config.js"></script>
-  <script src="map-adapter.js"></script>
-  <script src="storage.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=16"></script>
+  <script src="map-adapter.js?v=16"></script>
+  <script src="storage.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>
