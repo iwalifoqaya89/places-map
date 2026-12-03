@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Наши места — карта для Жени и Викули</title>
+  <title>Наши места — Женя и Викуля</title>
 
-  <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://unpkg.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;1,400&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- Telegram WebApp SDK -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
-  <!-- Leaflet (быстрая векторно-чистая превью-карта до подключения ключа Яндекс Карт) -->
+  <!-- Leaflet (превью-карта до подключения ключа Яндекс Карт) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
-  <!-- Supabase JS (подключается автоматически при указании ключей в config.js) -->
+  <!-- Supabase JS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +31,7 @@
     <div id="pickerOverlay" class="picker-overlay hidden" aria-hidden="true">
       <div class="picker-pin">
         <div class="picker-pin-head">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 5v14M5 12h14"/>
           </svg>
         </div>
@@ -61,7 +63,7 @@
             <input
               id="searchInput"
               type="search"
-              placeholder="Найти место или адрес…"
+              placeholder="Куда пойдём? Кофейня, парк, адрес…"
               autocomplete="off"
             />
             <button id="searchClearBtn" class="icon-clear hidden" type="button" aria-label="Очистить поиск">
@@ -76,7 +78,7 @@
           </button>
 
           <button id="settingsBtn" class="icon-pill glass" type="button" title="Настройки" aria-label="Настройки">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
@@ -94,7 +96,7 @@
           </button>
           <button class="chip glass chip-wishlist" data-status="wishlist" type="button">
             <span class="dot dot-wishlist"></span>
-            <span>Хотим</span>
+            <span>Хотим посетить</span>
             <span class="chip-count" data-count="wishlist">0</span>
           </button>
           <button class="chip glass chip-loved" data-status="loved" type="button">
@@ -111,7 +113,7 @@
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 6h16M7 12h10M10 18h4"/>
             </svg>
-            <span id="catFilterToggleText">Фильтр</span>
+            <span id="catFilterToggleText">Категории</span>
           </button>
         </div>
 
@@ -127,8 +129,8 @@
         </div>
       </div>
 
-      <!-- Переключатель партнёра (в Telegram скрывается, определяется автоматически по ID) -->
-      <div id="partnerSwitcher" class="partner-switcher glass" title="Переключить профиль для теста">
+      <!-- Переключатель партнёра (в Telegram скрывается, определяется автоматически по ID/@username) -->
+      <div id="partnerSwitcher" class="partner-switcher glass" title="Переключить профиль">
         <button class="partner-pill active" data-partner="partner1" type="button">
           <span class="avatar-dot avatar-p1">Ж</span>
           <span class="partner-name">Женя</span>
@@ -144,7 +146,10 @@
     <section id="listView" class="list-view hidden">
       <div class="list-container">
         <div class="list-header">
-          <h2 id="listTitle">Все места</h2>
+          <div>
+            <div class="list-kicker">Женя и Викуля · Екатеринбург</div>
+            <h2 id="listTitle">Наши места</h2>
+          </div>
           <span id="listSubtitle" class="muted">0 мест</span>
         </div>
         <div id="placesList" class="places-list"></div>
@@ -153,19 +158,20 @@
 
     <!-- Плавающие кнопки действий справа внизу -->
     <div id="fabGroup" class="fab-group">
-      <button id="randomPlaceBtn" class="fab fab-secondary glass" type="button" title="Случайное место из «Хотим сходить»" aria-label="Случайное место">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+      <button id="randomPlaceBtn" class="fab fab-secondary glass" type="button" title="Куда пойдём сегодня? Случайный выбор" aria-label="Случайное место">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+          <path d="M19 3v3M20.5 4.5h-3M5 17v3M6.5 18.5h-3"/>
         </svg>
       </button>
       <button id="locateBtn" class="fab fab-secondary glass" type="button" title="Центрировать карту" aria-label="Моё местоположение">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/>
           <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
         </svg>
       </button>
       <button id="addPlaceFab" class="fab fab-primary" type="button">
-        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
           <path d="M12 5v14M5 12h14"/>
         </svg>
         <span>Добавить</span>
@@ -181,7 +187,7 @@
         </svg>
       </div>
       <div class="quick-add-info">
-        <strong>Добавить сюда?</strong>
+        <strong>Отметить это место?</strong>
         <span id="quickAddAddr" class="muted">Определяем адрес…</span>
       </div>
       <button id="quickAddConfirmBtn" class="btn btn-primary btn-sm" type="button">Добавить</button>
@@ -195,14 +201,13 @@
     <!-- Превью Telegram-уведомления для партнёра -->
     <div id="tgNotifyPreview" class="tg-notify-preview hidden" role="status" aria-live="polite">
       <div class="tg-notify-avatar">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m22 2-7 20-4-9-9-4Z"/>
-          <path d="M22 2 11 13"/>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
         </svg>
       </div>
       <div class="tg-notify-body">
         <div class="tg-notify-head">
-          <strong id="tgNotifyTitle">Уведомление в Telegram</strong>
+          <strong id="tgNotifyTitle">Наши места</strong>
           <span class="tg-notify-time">сейчас</span>
         </div>
         <div id="tgNotifyText" class="tg-notify-text"></div>
@@ -250,9 +255,9 @@
           </label>
 
           <div class="field">
-            <span>Статус</span>
+            <span>Статус места</span>
             <div class="segmented" id="formStatusGroup">
-              <button type="button" class="seg-btn active" data-val="wishlist">Хотим</button>
+              <button type="button" class="seg-btn active" data-val="wishlist">Хотим посетить</button>
               <button type="button" class="seg-btn" data-val="loved">Любимое</button>
               <button type="button" class="seg-btn" data-val="disliked">Не зашло</button>
             </div>
@@ -271,8 +276,8 @@
           </div>
 
           <div class="field" id="initialReviewSection">
-            <span>Твоя оценка и заметка</span>
-            <div class="star-picker" id="formStars">
+            <span id="formReviewHeading">Почему хотим сюда? (необязательно)</span>
+            <div class="star-picker hidden" id="formStars">
               <button type="button" data-star="1" aria-label="1 звезда">★</button>
               <button type="button" data-star="2" aria-label="2 звезды">★</button>
               <button type="button" data-star="3" aria-label="3 звезды">★</button>
@@ -280,7 +285,7 @@
               <button type="button" data-star="5" aria-label="5 звёзд">★</button>
               <span id="formStarsLabel" class="muted small">необязательно</span>
             </div>
-            <textarea id="formNote" rows="2" maxlength="300" placeholder="Что попробовать, почему хотим сюда или впечатления…"></textarea>
+            <textarea id="formNote" rows="2" maxlength="300" placeholder="Например: хвалят сырники и вид на закат — давай сходим в субботу…"></textarea>
           </div>
 
           <div class="form-actions">
@@ -307,20 +312,20 @@
         <div class="settings-body">
           <div class="settings-card">
             <div class="settings-card-head">
-              <h3>Оформление</h3>
-              <span id="mapEngineBadge" class="status-tag">Carto Map</span>
+              <h3>Атмосфера</h3>
+              <span id="mapEngineBadge" class="status-tag">Яндекс Карты</span>
             </div>
             <div class="segmented" id="themeGroup">
               <button type="button" class="seg-btn active" data-theme="auto">Авто</button>
-              <button type="button" class="seg-btn" data-theme="light">Светлая</button>
-              <button type="button" class="seg-btn" data-theme="dark">Тёмная</button>
+              <button type="button" class="seg-btn" data-theme="light">Утро</button>
+              <button type="button" class="seg-btn" data-theme="dark">Вечер</button>
             </div>
           </div>
 
           <div class="settings-card">
             <h3>Ключ Яндекс Карт</h3>
             <p class="muted small">
-              Вставь бесплатный JS API-ключ из Кабинета разработчика Яндекса — сразу включится Яндекс-карта с поиском кафе и ресторанов.
+              Указывается для живой карты Екатеринбурга с маршрутами и заведениями.
             </p>
             <div class="inline-field">
               <input id="settingsYandexKey" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
@@ -346,7 +351,7 @@
           <div class="settings-card">
             <div class="settings-card-head">
               <h3>Синхронизация</h3>
-              <span id="syncStatusBadge" class="status-tag live">Локально</span>
+              <span id="syncStatusBadge" class="status-tag live">Онлайн</span>
             </div>
             <p id="settingsSyncInfo" class="muted small"></p>
             <div class="settings-actions">

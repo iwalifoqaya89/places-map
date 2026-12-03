@@ -3,7 +3,7 @@
 
 (() => {
   const STATUS_META = {
-    wishlist: { label: 'Хотим сходить', short: 'Хотим' },
+    wishlist: { label: 'Хотим посетить', short: 'Хотим посетить' },
     loved: { label: 'Любимое', short: 'Любимое' },
     disliked: { label: 'Не зашло', short: 'Не зашло' },
   };
@@ -97,6 +97,7 @@
     formStatusGroup: document.getElementById('formStatusGroup'),
     formCategoryGroup: document.getElementById('formCategoryGroup'),
     initialReviewSection: document.getElementById('initialReviewSection'),
+    formReviewHeading: document.getElementById('formReviewHeading'),
     formStars: document.getElementById('formStars'),
     formStarsLabel: document.getElementById('formStarsLabel'),
     formNote: document.getElementById('formNote'),
@@ -282,10 +283,12 @@
     if (!places.length) {
       el.placesList.innerHTML = `
         <div class="empty-state">
-          <strong>Тут пока пусто</strong>
-          <p class="small">Нажми «Добавить» или кликни по карте, чтобы отметить место.</p>
+          <div class="empty-state-title">Пока тут тихо и пусто</div>
+          <p class="small">Отметьте первую кофейню, уютный парк или идею для свидания — просто нажми «Добавить» или тапни по карте.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="emptyAddBtn" style="margin-top:10px;">Добавить первое место</button>
         </div>
       `;
+      document.getElementById('emptyAddBtn')?.addEventListener('click', startPickerMode);
       return;
     }
 
@@ -427,6 +430,7 @@
     const gisUrl = `https://2gis.ru/geo/${place.lng},${place.lat}`;
 
     const partnerOrder = [state.currentPartner, getOtherPartnerId(state.currentPartner)];
+    const isWishlist = place.status === 'wishlist';
 
     const reviewsHtml = partnerOrder.map((pid) => {
       const p = partners[pid];
@@ -446,20 +450,20 @@
                 <span>${escapeHtml(p.name)}</span>
                 <span class="me-badge">ты</span>
               </div>
-              <span class="small muted">${rev.rating ? `${rev.rating} из 5` : 'оцени место'}</span>
+              <span class="small muted">${isWishlist ? 'планы и идеи' : (rev.rating ? `${rev.rating} из 5` : 'оцени место')}</span>
             </div>
-            <div class="star-picker" id="myReviewStars">${starsHtml}</div>
-            <textarea id="myReviewNote" rows="2" maxlength="300" placeholder="Твоя заметка об этом месте…">${escapeHtml(rev.note || '')}</textarea>
+            ${isWishlist ? '' : `<div class="star-picker" id="myReviewStars">${starsHtml}</div>`}
+            <textarea id="myReviewNote" rows="2" maxlength="300" placeholder="${isWishlist ? 'Что хотим здесь попробовать или когда сходим…' : 'Твоя заметка об этом месте…'}">${escapeHtml(rev.note || '')}</textarea>
             <div style="display:flex;justify-content:flex-end;margin-top:8px;">
-              <button type="button" class="btn btn-primary btn-sm" id="saveMyReviewBtn">Сохранить отзыв</button>
+              <button type="button" class="btn btn-primary btn-sm" id="saveMyReviewBtn">${isWishlist ? 'Сохранить заметку' : 'Сохранить отзыв'}</button>
             </div>
           </div>
         `;
       }
 
-      const readonlyStars = rev.rating
+      const readonlyStars = !isWishlist && rev.rating
         ? `<span class="stars-readonly">${'★'.repeat(rev.rating)}${'☆'.repeat(5 - rev.rating)}</span>`
-        : `<span class="small muted">ещё без оценки</span>`;
+        : `<span class="small muted">${isWishlist ? 'в планах' : 'ещё без оценки'}</span>`;
 
       return `
         <div class="review-card">
@@ -470,10 +474,20 @@
             </div>
             ${readonlyStars}
           </div>
-          <div class="review-note-text ${rev.note ? '' : 'muted small'}">${rev.note ? escapeHtml(rev.note) : 'Пока без заметки'}</div>
+          <div class="review-note-text ${rev.note ? 'has-quote' : 'muted small'}">${rev.note ? `«${escapeHtml(rev.note)}»` : 'Пока без заметки'}</div>
         </div>
       `;
     }).join('');
+
+    const visitedBannerHtml = isWishlist ? `
+      <div class="visited-banner">
+        <div class="visited-banner-text">
+          <strong>Ещё не были здесь</strong>
+          <span>Сходили сюда? Отметьте визит и поставьте оценки</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="markVisitedBtn">Были здесь!</button>
+      </div>
+    ` : '';
 
     el.placeSheetContent.innerHTML = `
       <div class="sheet-header">
@@ -489,16 +503,18 @@
         <span>Добавил(а): ${escapeHtml(creator.name)} · ${formatDate(place.createdAt)}</span>
       </div>
 
+      ${visitedBannerHtml}
+
       <div class="section-label"><span>Статус</span></div>
       <div class="segmented" id="cardStatusGroup">
-        <button type="button" class="seg-btn ${place.status === 'wishlist' ? 'active' : ''}" data-val="wishlist">Хотим</button>
+        <button type="button" class="seg-btn ${place.status === 'wishlist' ? 'active' : ''}" data-val="wishlist">Хотим посетить</button>
         <button type="button" class="seg-btn ${place.status === 'loved' ? 'active' : ''}" data-val="loved">Любимое</button>
         <button type="button" class="seg-btn ${place.status === 'disliked' ? 'active' : ''}" data-val="disliked">Не зашло</button>
       </div>
 
       <div class="section-label">
-        <span>Оценки и заметки</span>
-        <span>${avgStr}</span>
+        <span>${isWishlist ? 'Заметки перед походом' : 'Оценки и заметки'}</span>
+        <span>${isWishlist ? 'вишлист' : avgStr}</span>
       </div>
       <div class="reviews-stack">${reviewsHtml}</div>
 
@@ -514,6 +530,18 @@
     `;
 
     document.getElementById('closePlaceSheetBtn').addEventListener('click', closeAllSheets);
+
+    document.getElementById('markVisitedBtn')?.addEventListener('click', () => {
+      haptic('medium');
+      const updated = { ...place, status: 'loved' };
+      savePlaceOptimistic(updated, {
+        action: 'status',
+        actorId: state.currentPartner,
+        placeName: updated.name,
+      });
+      notifyAction({ action: 'status', place: updated });
+      showMiniToast('Отлично! Теперь можно поставить оценки');
+    });
 
     document.querySelectorAll('#cardStatusGroup .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -575,6 +603,21 @@
     });
   }
 
+  function syncFormStatusUI(status) {
+    const isWish = status === 'wishlist';
+    el.formStars.classList.toggle('hidden', isWish);
+    el.formReviewHeading.textContent = isWish
+      ? 'Почему хотим сюда? (необязательно)'
+      : 'Твоя оценка и впечатления';
+    el.formNote.placeholder = isWish
+      ? 'Например: хвалят сырники и вид на закат — давай сходим в субботу…'
+      : 'Что понравилось, что заказать в следующий раз…';
+    if (isWish) {
+      state.formRating = 0;
+      updateFormStarsUI();
+    }
+  }
+
   // ---- Форма добавления / редактирования ----
   function openFormForCreate({ lat, lng, name = '', address = '' }) {
     el.formSheetTitle.textContent = 'Новое место';
@@ -584,6 +627,7 @@
     el.formName.value = name;
     el.formAddress.value = address;
     setGroupActive(el.formStatusGroup, 'wishlist');
+    syncFormStatusUI('wishlist');
     setGroupActive(el.formCategoryGroup, 'coffee');
     state.formRating = 0;
     updateFormStarsUI();
@@ -905,6 +949,7 @@
       haptic('medium');
       setViewMode('map');
       openPlaceById(chosen.id, true);
+      showMiniToast(`Идея на сегодня: ${chosen.name}`);
     });
 
     // Закрытие по Esc
@@ -921,7 +966,10 @@
     el.sheetBackdrop.addEventListener('click', closeAllSheets);
 
     el.formStatusGroup.querySelectorAll('[data-val]').forEach((btn) => {
-      btn.addEventListener('click', () => setGroupActive(el.formStatusGroup, btn.dataset.val));
+      btn.addEventListener('click', () => {
+        setGroupActive(el.formStatusGroup, btn.dataset.val);
+        syncFormStatusUI(btn.dataset.val);
+      });
     });
 
     el.formCategoryGroup.querySelectorAll('[data-val]').forEach((btn) => {
