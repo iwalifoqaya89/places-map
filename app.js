@@ -635,7 +635,7 @@
   }
 
   // ---- Форма добавления / редактирования ----
-  function openFormForCreate({ lat, lng, name = '', address = '' }) {
+  function openFormForCreate({ lat, lng, name = '', address = '', category = 'coffee' }) {
     el.formSheetTitle.textContent = 'Новое место';
     el.formPlaceId.value = '';
     el.formLat.value = lat;
@@ -644,7 +644,7 @@
     el.formAddress.value = address;
     setGroupActive(el.formStatusGroup, 'wishlist');
     syncFormStatusUI('wishlist');
-    setGroupActive(el.formCategoryGroup, 'coffee');
+    setGroupActive(el.formCategoryGroup, category || 'coffee');
     state.formRating = 0;
     updateFormStarsUI();
     el.formNote.value = '';
@@ -836,7 +836,13 @@
           yandexGeocoderApiKey: getActiveYandexGeocoderKey(),
         });
         window.MapAdapter.flyTo(m.lat, m.lng, 16);
-        openFormForCreate({ lat: m.lat, lng: m.lng, name: m.name, address: m.address });
+        openFormForCreate({
+          lat: m.lat,
+          lng: m.lng,
+          name: m.name,
+          address: m.cleanAddress || m.address,
+          category: m.category || 'coffee',
+        });
       });
     });
   }
