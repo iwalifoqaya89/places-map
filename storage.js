@@ -5,11 +5,13 @@
 window.PlacesStorage = (() => {
   const LS_PLACES_KEY = 'couple_places_map_v2';
   const LS_PREFS_KEY = 'couple_places_prefs_v2';
+  const LS_STATE_KEY = 'couple_places_state_v1';
 
   let mode = 'local'; // 'supabase' | 'local'
   let sb = null;
   let bc = null;
   let listeners = [];
+  let stateListeners = [];
 
   const DEMO_PLACES = [
     {
@@ -140,6 +142,7 @@ window.PlacesStorage = (() => {
       reactions: row.reactions || {},
       comments: Array.isArray(row.comments) ? row.comments : [],
       photos: Array.isArray(row.photos) ? row.photos : [],
+      favorites: Array.isArray(row.favorites) ? row.favorites : [],
     };
   }
 
@@ -161,6 +164,11 @@ window.PlacesStorage = (() => {
             actorId: payload.new?.created_by || null,
           });
         })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_state' }, (payload) => {
+          if (payload.new?.key) {
+            stateListeners.forEach((fn) => fn(payload.new.key, payload.new.value || {}));
+          }
+        })
         .subscribe();
 
       return { mode };
@@ -172,6 +180,8 @@ window.PlacesStorage = (() => {
       bc.onmessage = (e) => {
         if (e.data?.type === 'places_updated') {
           emitChange(e.data.places, { source: 'broadcast', ...(e.data.meta || {}) });
+        } else if (e.data?.type === 'couple_state_updated') {
+          stateListeners.forEach((fn) => fn(e.data.key, e.data.value || {}));
         }
       };
     }
@@ -216,6 +226,7 @@ window.PlacesStorage = (() => {
         reactions: place.reactions || {},
         comments: Array.isArray(place.comments) ? place.comments : [],
         photos: Array.isArray(place.photos) ? place.photos : [],
+        favorites: Array.isArray(place.favorites) ? place.favorites : [],
       };
       const { error } = await sb.from('places').upsert(payload);
       if (error) throw error;
@@ -259,6 +270,7 @@ window.PlacesStorage = (() => {
         reactions: p.reactions || {},
         comments: p.comments || [],
         photos: p.photos || [],
+        favorites: p.favorites || [],
       }));
       await sb.from('places').upsert(rows);
       return await getAll();
@@ -287,6 +299,47 @@ window.PlacesStorage = (() => {
     }
   }
 
+  async function getCoupleState(key) {
+    if (mode === 'supabase' && sb) {
+      try {
+        const { data, error } = await sb.from('couple_state').select('value').eq('key', key).maybeSingle();
+        if (error) return {};
+        return data?.value || {};
+      } catch (_) {
+        return {};
+      }
+    }
+    try {
+      const all = JSON.parse(localStorage.getItem(LS_STATE_KEY) || '{}');
+      return all[key] || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  async function setCoupleState(key, value) {
+    if (mode === 'supabase' && sb) {
+      const { error } = await sb.from('couple_state').upsert({
+        key,
+        value,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+      return value;
+    }
+    try {
+      const all = JSON.parse(localStorage.getItem(LS_STATE_KEY) || '{}');
+      all[key] = value;
+      localStorage.setItem(LS_STATE_KEY, JSON.stringify(all));
+      if (bc) bc.postMessage({ type: 'couple_state_updated', key, value });
+    } catch (_) {}
+    return value;
+  }
+
+  function onCoupleStateChange(cb) {
+    stateListeners.push(cb);
+  }
+
   function onChange(cb) {
     listeners.push(cb);
   }
@@ -302,6 +355,9 @@ window.PlacesStorage = (() => {
     deletePlace,
     resetDemo,
     clearAll,
+    getCoupleState,
+    setCoupleState,
+    onCoupleStateChange,
     sendTelegramNotification,
     onChange,
     getMode,

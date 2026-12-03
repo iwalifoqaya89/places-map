@@ -54,6 +54,9 @@
     miniToastTimer: null,
     searchDebounce: null,
     confirmDeleteId: null,
+    tournaments: {},
+    selectedPodiumCat: null,
+    activeDuel: null,
   };
 
   const el = {
@@ -79,6 +82,11 @@
     photoLightboxImg: document.getElementById('photoLightboxImg'),
     photoLightboxCaption: document.getElementById('photoLightboxCaption'),
     photoLightboxClose: document.getElementById('photoLightboxClose'),
+    tournamentModal: document.getElementById('tournamentModal'),
+    tournamentKicker: document.getElementById('tournamentKicker'),
+    tournamentTitle: document.getElementById('tournamentTitle'),
+    tournamentCloseBtn: document.getElementById('tournamentCloseBtn'),
+    tournamentBody: document.getElementById('tournamentBody'),
     fabGroup: document.getElementById('fabGroup'),
     randomPlaceBtn: document.getElementById('randomPlaceBtn'),
     locateBtn: document.getElementById('locateBtn'),
@@ -397,10 +405,10 @@
     }
   }
 
-  function notifyAction({ action, place, rating, otherRating, note, reaction, commentText }) {
+  function notifyAction({ action, place, rating, otherRating, note, reaction, commentText, favoriteText, categoryLabel, winnerName }) {
     const actor = getPartner(state.currentPartner);
     const receiver = getPartner(getOtherPartnerId(state.currentPartner));
-    const st = STATUS_META[place.status] || STATUS_META.wishlist;
+    const st = place ? (STATUS_META[place.status] || STATUS_META.wishlist) : null;
 
     let text = '';
     if (action === 'add') {
@@ -424,6 +432,10 @@
       text = `<b>${escapeHtml(actor.name)}</b> написал(а) к <b>${escapeHtml(place.name)}</b>:<br><i>«${escapeHtml(commentText)}»</i>`;
     } else if (action === 'photo') {
       text = `📸 <b>${escapeHtml(actor.name)}</b> добавил(а) фото к месту <b>${escapeHtml(place.name)}</b>`;
+    } else if (action === 'favorite') {
+      text = `🍽️ <b>${escapeHtml(actor.name)}</b> добавил(а) в шпаргалку «<b>${escapeHtml(place.name)}</b>»: <i>${escapeHtml(favoriteText)}</i>`;
+    } else if (action === 'tournament') {
+      text = `🏆 <b>${escapeHtml(actor.name)}</b> прошёл(ла) турнир «<b>${escapeHtml(categoryLabel)}</b>»! Топ-1: <b>${escapeHtml(winnerName)}</b>`;
     }
 
     if (text) {
@@ -432,14 +444,17 @@
         actorId: state.currentPartner,
         actorName: actor.name,
         action,
-        placeName: place.name,
-        status: place.status,
+        placeName: place?.name || '',
+        status: place?.status || '',
         rating,
         otherRating,
         note,
         reaction,
         commentText,
-        placeId: place.id,
+        favoriteText,
+        categoryLabel,
+        winnerName,
+        placeId: place?.id || '',
       });
     }
   }
@@ -508,6 +523,248 @@
   function closePhotoLightbox() {
     el.photoLightbox.classList.add('hidden');
     el.photoLightboxImg.src = '';
+  }
+
+  // ---- Турнир любимых мест (строго внутри одной категории) ----
+  function getTournamentCandidates(cat) {
+    // В турнире участвуют любимые и посещённые места (исключая «Не зашло» и вишлист)
+    return state.places.filter((p) => p.category === cat && p.status === 'loved');
+  }
+
+  function buildDuelPairs(candidates) {
+    const shuffled = [...candidates].sort(() => Math.random() - 0.5);
+    const pairs = [];
+    if (shuffled.length <= 5) {
+      // Честный круговой турнир — все пары (от 1 до 10 дуэлей)
+      for (let i = 0; i < shuffled.length; i += 1) {
+        for (let j = i + 1; j < shuffled.length; j += 1) {
+          pairs.push([shuffled[i], shuffled[j]]);
+        }
+      }
+    } else {
+      // Для 6+ мест: быстрая серия (каждое место играет 2–3 раза, максимум 10 дуэлей)
+      for (let i = 0; i < shuffled.length; i += 1) {
+        pairs.push([shuffled[i], shuffled[(i + 1) % shuffled.length]]);
+      }
+      for (let i = 0; i < Math.min(shuffled.length, 4); i += 1) {
+        pairs.push([shuffled[i], shuffled[(i + 2) % shuffled.length]]);
+      }
+    }
+    return pairs.sort(() => Math.random() - 0.5).slice(0, 10);
+  }
+
+  function startCategoryTournament(cat) {
+    const candidates = getTournamentCandidates(cat);
+    if (candidates.length < 2) {
+      showMiniToast(`Нужно минимум 2 любимых места в категории «${CATEGORY_META[cat]}»`);
+      return;
+    }
+    const pairs = buildDuelPairs(candidates);
+    const scores = {};
+    candidates.forEach((p) => { scores[p.id] = 0; });
+
+    state.activeDuel = {
+      cat,
+      candidates,
+      pairs,
+      index: 0,
+      scores,
+    };
+    el.tournamentKicker.textContent = `Турнир · ${CATEGORY_META[cat]}`;
+    el.tournamentTitle.textContent = 'Что круче?';
+    el.tournamentModal.classList.remove('hidden');
+    renderDuelStep();
+  }
+
+  function closeTournamentModal() {
+    el.tournamentModal.classList.add('hidden');
+    state.activeDuel = null;
+  }
+
+  function renderDuelStep() {
+    const d = state.activeDuel;
+    if (!d) return;
+
+    if (d.index >= d.pairs.length) {
+      finishCategoryTournament();
+      return;
+    }
+
+    const [a, b] = d.pairs[d.index];
+    const renderCard = (place, side) => `
+      <button type="button" class="duel-option" data-duel-win="${side}">
+        <div style="min-width:0;flex:1;">
+          <div class="duel-option-title">${escapeHtml(place.name)}</div>
+          ${place.address ? `<div class="small muted">${escapeHtml(place.address)}</div>` : ''}
+        </div>
+        <span class="cat-icon-box status-loved">${window.MapAdapter.getCategorySvg(place.category)}</span>
+      </button>
+    `;
+
+    el.tournamentBody.innerHTML = `
+      <div class="duel-progress">
+        <span>Раунд ${d.index + 1} из ${d.pairs.length}</span>
+        <span>${CATEGORY_META[d.cat]}</span>
+      </div>
+      <div class="duel-stack">
+        ${renderCard(a, 'a')}
+        <div class="duel-vs">VS</div>
+        ${renderCard(b, 'b')}
+      </div>
+    `;
+
+    el.tournamentBody.querySelectorAll('[data-duel-win]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const winner = btn.dataset.duelWin === 'a' ? a : b;
+        d.scores[winner.id] = (d.scores[winner.id] || 0) + 1;
+        d.index += 1;
+        haptic('light');
+        renderDuelStep();
+      });
+    });
+  }
+
+  async function finishCategoryTournament() {
+    const d = state.activeDuel;
+    if (!d) return;
+
+    const ranked = [...d.candidates].sort((x, y) => (d.scores[y.id] || 0) - (d.scores[x.id] || 0));
+    const topIds = ranked.map((p) => p.id);
+    const winner = ranked[0];
+
+    const nextTournaments = structuredClone(state.tournaments || {});
+    if (!nextTournaments[d.cat]) nextTournaments[d.cat] = {};
+    nextTournaments[d.cat][state.currentPartner] = {
+      scores: d.scores,
+      topIds,
+      updatedAt: new Date().toISOString(),
+    };
+    state.tournaments = nextTournaments;
+    state.selectedPodiumCat = d.cat;
+
+    haptic('medium');
+    window.PlacesStorage.setCoupleState('tournaments', nextTournaments).catch((err) => {
+      console.error('Ошибка сохранения турнира:', err);
+    });
+
+    notifyAction({
+      action: 'tournament',
+      categoryLabel: CATEGORY_META[d.cat],
+      winnerName: winner?.name || '',
+    });
+
+    const medals = ['🥇', '🥈', '🥉'];
+    el.tournamentTitle.textContent = 'Твой пьедестал готов!';
+    el.tournamentBody.innerHTML = `
+      <div class="podium-list" style="margin-bottom:14px;">
+        ${ranked.slice(0, 3).map((p, idx) => `
+          <div class="podium-row ${idx === 0 ? 'rank-1' : ''}">
+            <div class="podium-medal">${medals[idx] || `${idx + 1}.`}</div>
+            <div class="podium-info">
+              <div class="podium-name">${escapeHtml(p.name)}</div>
+              ${p.address ? `<div class="podium-sub">${escapeHtml(p.address)}</div>` : ''}
+            </div>
+            <span class="tag-badge">${d.scores[p.id] || 0} поб.</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-primary" id="tournamentDoneBtn">Смотреть общий пьедестал</button>
+      </div>
+    `;
+
+    document.getElementById('tournamentDoneBtn').addEventListener('click', () => {
+      closeTournamentModal();
+      renderMemories();
+    });
+  }
+
+  function renderPodiumBlock(partners) {
+    const allCats = Object.keys(CATEGORY_META);
+    const catsWithLoved = allCats.filter((c) => getTournamentCandidates(c).length >= 2);
+    const activeCat =
+      (state.selectedPodiumCat && CATEGORY_META[state.selectedPodiumCat])
+        ? state.selectedPodiumCat
+        : (catsWithLoved[0] || allCats[0]);
+    state.selectedPodiumCat = activeCat;
+
+    const candidates = getTournamentCandidates(activeCat);
+    const catData = state.tournaments?.[activeCat] || {};
+    const p1Vote = catData.partner1 || null;
+    const p2Vote = catData.partner2 || null;
+
+    // Суммируем очки Жени и Викули для объединённого пьедестала
+    const combinedRanking = candidates.map((p) => {
+      const s1 = Number(p1Vote?.scores?.[p.id] || 0);
+      const s2 = Number(p2Vote?.scores?.[p.id] || 0);
+      const p1Top = p1Vote?.topIds?.[0] === p.id;
+      const p2Top = p2Vote?.topIds?.[0] === p.id;
+      return { place: p, total: s1 + s2, s1, s2, p1Top, p2Top };
+    }).sort((a, b) => b.total - a.total);
+
+    const hasVotes = Boolean(p1Vote || p2Vote);
+    const medals = ['🥇', '🥈', '🥉'];
+
+    let bodyHtml = '';
+    if (candidates.length < 2) {
+      bodyHtml = `
+        <div class="muted small" style="padding:8px 2px;">
+          В категории «${CATEGORY_META[activeCat]}» пока ${candidates.length === 1 ? 'только 1 любимое место' : 'нет любимых мест'}. Добавьте минимум 2 любимых места одной категории, чтобы устроить честный турнир!
+        </div>
+      `;
+    } else if (!hasVotes) {
+      bodyHtml = `
+        <div class="muted small" style="padding:4px 2px;">
+          В категории «${CATEGORY_META[activeCat]}» уже ${candidates.length} любимых мест — пора выяснить, какое из них №1 для вас двоих!
+        </div>
+        <div class="podium-footer">
+          <span class="small muted">Дуэль строго внутри категории</span>
+          <button type="button" class="btn btn-primary btn-sm" id="launchTournamentBtn">🏆 Запустить турнир</button>
+        </div>
+      `;
+    } else {
+      const votedNames = [p1Vote ? partners.partner1.name : null, p2Vote ? partners.partner2.name : null].filter(Boolean);
+      const myVoted = state.currentPartner === 'partner1' ? Boolean(p1Vote) : Boolean(p2Vote);
+      bodyHtml = `
+        <div class="podium-list">
+          ${combinedRanking.slice(0, 3).map((row, idx) => `
+            <div class="podium-row ${idx === 0 ? 'rank-1' : ''}" data-podium-open="${row.place.id}">
+              <div class="podium-medal">${medals[idx] || `${idx + 1}.`}</div>
+              <div class="podium-info">
+                <div class="podium-name">${escapeHtml(row.place.name)}</div>
+                <div class="podium-sub">${row.place.address ? escapeHtml(row.place.address) : CATEGORY_META[activeCat]}</div>
+              </div>
+              <div class="podium-badges">
+                ${row.p1Top ? `<span class="avatar-dot avatar-p1" title="Топ-1: ${escapeHtml(partners.partner1.name)}">${escapeHtml(partners.partner1.initial)}</span>` : ''}
+                ${row.p2Top ? `<span class="avatar-dot avatar-p2" title="Топ-1: ${escapeHtml(partners.partner2.name)}">${escapeHtml(partners.partner2.initial)}</span>` : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="podium-footer">
+          <span class="small muted">Голосовали: ${votedNames.join(' и ')}</span>
+          <button type="button" class="btn ${myVoted ? 'btn-secondary' : 'btn-primary'} btn-sm" id="launchTournamentBtn">
+            ${myVoted ? 'Переиграть турнир' : '🏆 Пройти турнир'}
+          </button>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="memories-section-title">
+        <span>Золотой пьедестал Екб</span>
+        <span class="small muted">по категориям</span>
+      </div>
+      <div class="podium-box">
+        <div class="podium-cats" id="podiumCatsBar">
+          ${allCats.map((c) => {
+            const cnt = getTournamentCandidates(c).length;
+            return `<button type="button" class="podium-cat-btn ${c === activeCat ? 'active' : ''}" data-podium-cat="${c}">${CATEGORY_META[c]}${cnt ? ` (${cnt})` : ''}</button>`;
+          }).join('')}
+        </div>
+        ${bodyHtml}
+      </div>
+    `;
   }
 
   // ---- Экран «Копилка воспоминаний и ачивки пары» ----
@@ -618,6 +875,8 @@
         </div>
       </div>
 
+      ${renderPodiumBlock(partners)}
+
       ${allPhotos.length ? `
         <div class="memories-section-title">
           <span>Фото-воспоминания</span>
@@ -690,12 +949,23 @@
       ` : ''}
     `;
 
-    el.memoriesContent.querySelectorAll('[data-mem-open]').forEach((card) => {
+    el.memoriesContent.querySelectorAll('[data-mem-open], [data-podium-open]').forEach((card) => {
       card.addEventListener('click', () => {
-        const id = card.dataset.memOpen;
+        const id = card.dataset.memOpen || card.dataset.podiumOpen;
         setViewMode('map');
         openPlaceById(id, true);
       });
+    });
+
+    el.memoriesContent.querySelectorAll('[data-podium-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedPodiumCat = btn.dataset.podiumCat;
+        renderMemories();
+      });
+    });
+
+    document.getElementById('launchTournamentBtn')?.addEventListener('click', () => {
+      startCategoryTournament(state.selectedPodiumCat);
     });
 
     el.memoriesContent.querySelectorAll('[data-mem-photo]').forEach((thumb) => {
@@ -902,6 +1172,33 @@
         }).join('')
       : `<div class="muted small" style="text-align:center;padding:4px 0;">Комментариев пока нет — напишите что-нибудь друг другу!</div>`;
 
+    // Шпаргалка: что здесь брать (любимые блюда, напитки, столик)
+    const favorites = Array.isArray(place.favorites) ? place.favorites : [];
+    const favoritesHtml = `
+      <div class="cheat-box">
+        ${favorites.length ? `
+          <div class="cheat-tags">
+            ${favorites.map((item) => {
+              const author = partners[item.author] || partners.partner1;
+              const avClass = item.author === 'partner1' ? 'avatar-p1' : 'avatar-p2';
+              const isMe = item.author === state.currentPartner;
+              return `
+                <span class="cheat-tag">
+                  <span class="avatar-dot ${avClass}" title="${escapeHtml(author.name)}">${escapeHtml(author.initial)}</span>
+                  <span>${escapeHtml(item.text)}</span>
+                  ${isMe ? `<button type="button" class="cheat-tag-del" data-del-fav="${item.id}" title="Убрать">✕</button>` : ''}
+                </span>
+              `;
+            }).join('')}
+          </div>
+        ` : `<div class="muted small">Пока пусто — запишите любимое блюдо, коктейль или столик, чтобы не забыть в следующий раз!</div>`}
+        <form class="comment-form" id="favoriteForm">
+          <input type="text" id="favoriteInput" maxlength="60" placeholder="Что здесь брать? Например: сырники, негрони…" autocomplete="off" />
+          <button type="submit" class="btn btn-secondary btn-sm">＋</button>
+        </form>
+      </div>
+    `;
+
     // Фото-воспоминания к месту (до 3 фото)
     const photos = Array.isArray(place.photos) ? place.photos : [];
     const photosHtml = `
@@ -949,6 +1246,12 @@
       <div class="reactions-bar" id="reactionsBar">${reactionsHtml}</div>
 
       <div class="section-label">
+        <span>Шпаргалка: что здесь брать</span>
+        <span>${favorites.length}</span>
+      </div>
+      ${favoritesHtml}
+
+      <div class="section-label">
         <span>${isWishlist ? 'Заметки перед походом' : 'Оценки и заметки'}</span>
         <span>${isWishlist ? 'вишлист' : avgStr}</span>
       </div>
@@ -985,6 +1288,43 @@
     `;
 
     document.getElementById('closePlaceSheetBtn').addEventListener('click', closeAllSheets);
+
+    // Шпаргалка: добавление и удаление любимых блюд
+    document.getElementById('favoriteForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('favoriteInput');
+      const text = input.value.trim();
+      if (!text) return;
+      const nextFav = {
+        id: 'f-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+        author: state.currentPartner,
+        text,
+      };
+      const updated = {
+        ...place,
+        favorites: [...(Array.isArray(place.favorites) ? place.favorites : []), nextFav],
+      };
+      input.value = '';
+      haptic('light');
+      savePlaceOptimistic(updated, {
+        action: 'favorite',
+        actorId: state.currentPartner,
+        placeName: updated.name,
+      });
+      notifyAction({ action: 'favorite', place: updated, favoriteText: text });
+    });
+
+    document.querySelectorAll('[data-del-fav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.delFav;
+        const updated = {
+          ...place,
+          favorites: (place.favorites || []).filter((f) => f.id !== fid),
+        };
+        haptic('light');
+        savePlaceOptimistic(updated, { action: 'edit' });
+      });
+    });
 
     // Фото: добавление, просмотр, удаление
     document.getElementById('placePhotoInput')?.addEventListener('change', async (e) => {
@@ -1521,6 +1861,11 @@
       if (e.target === el.photoLightbox) closePhotoLightbox();
     });
 
+    el.tournamentCloseBtn.addEventListener('click', closeTournamentModal);
+    el.tournamentModal.addEventListener('click', (e) => {
+      if (e.target === el.tournamentModal) closeTournamentModal();
+    });
+
     // Переключатель Женя / Викуля
     el.partnerSwitcher.querySelectorAll('.partner-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1606,6 +1951,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (!el.photoLightbox.classList.contains('hidden')) closePhotoLightbox();
+        else if (!el.tournamentModal.classList.contains('hidden')) closeTournamentModal();
         else if (state.pickerActive) stopPickerMode();
         else closeAllSheets();
       }
@@ -1677,6 +2023,7 @@
         reactions: {},
         comments: [],
         photos: [],
+        favorites: [],
       };
 
       haptic('medium');
@@ -1764,6 +2111,14 @@
     el.syncStatusBadge.textContent = mode === 'supabase' ? 'Онлайн (Live)' : 'Локально (Live)';
 
     state.places = await window.PlacesStorage.getAll();
+    state.tournaments = (await window.PlacesStorage.getCoupleState('tournaments')) || {};
+
+    window.PlacesStorage.onCoupleStateChange((key, value) => {
+      if (key === 'tournaments') {
+        state.tournaments = value || {};
+        if (state.viewMode === 'memories') renderMemories();
+      }
+    });
 
     window.PlacesStorage.onChange((freshPlaces, meta) => {
       state.places = freshPlaces;
