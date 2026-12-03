@@ -303,53 +303,180 @@ window.MapAdapter = (() => {
     return [c.lat, c.lng];
   }
 
-  async function search(query) {
+  function parseCoordsFromQuery(q) {
+    // 1. Прямые координаты: "56.8357, 60.5947"
+    const direct = q.match(/^\s*(-?\d{1,2}\.\d{3,})[,\s]+(-?\d{1,3}\.\d{3,})\s*$/);
+    if (direct) {
+      return { lat: parseFloat(direct[1]), lng: parseFloat(direct[2]), label: 'Координаты' };
+    }
+    // 2. Ссылка Яндекс Карт (?ll=60.59,56.83 или pt=60.59,56.83 или whatshere[point]=60.59,56.83)
+    const yaMatch = q.match(/(?:pt|ll|point%5D|point\])=([0-9.-]+)(?:%2C|,)([0-9.-]+)/i);
+    if (yaMatch) {
+      return { lat: parseFloat(yaMatch[2]), lng: parseFloat(yaMatch[1]), label: 'Точка из Яндекс Карт' };
+    }
+    // 3. Ссылка 2ГИС (/geo/60.59,56.83 или m=60.59%2C56.83)
+    const gisMatch = q.match(/(?:geo\/|m=)([0-9.-]+)(?:%2C|,)([0-9.-]+)/i);
+    if (gisMatch) {
+      return { lat: parseFloat(gisMatch[2]), lng: parseFloat(gisMatch[1]), label: 'Точка из 2ГИС' };
+    }
+    return null;
+  }
+
+  function dedupeSearchItems(items) {
+    const seen = new Set();
+    const out = [];
+    for (const item of items) {
+      if (!item || !Number.isFinite(item.lat) || !Number.isFinite(item.lng)) continue;
+      const key = `${(item.name || '').toLowerCase().trim()}|${item.lat.toFixed(3)}|${item.lng.toFixed(3)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function getSearchBbox() {
+    const [cLat, cLng] = getCenter();
+    // По умолчанию широкая область вокруг центра карты (для Екб ~35x35 км)
+    return {
+      cLat,
+      cLng,
+      minLng: cLng - 0.35,
+      minLat: cLat - 0.22,
+      maxLng: cLng + 0.35,
+      maxLat: cLat + 0.22,
+    };
+  }
+
+  async function searchYandexOrgs(q, apiKey) {
+    const { cLat, cLng } = getSearchBbox();
+    const url = `https://search-maps.yandex.ru/v1/?apikey=${encodeURIComponent(apiKey)}&text=${encodeURIComponent(q)}&lang=ru_RU&ll=${cLng},${cLat}&spn=0.45,0.32&results=8`;
+    const resp = await fetch(url);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return (data.features || []).map((f) => {
+      const [lng, lat] = f.geometry?.coordinates || [];
+      const props = f.properties || {};
+      const meta = props.CompanyMetaData || {};
+      const cat = meta.Categories?.[0]?.name;
+      const addr = meta.address || props.description || '';
+      return {
+        name: props.name || q,
+        address: [cat, addr].filter(Boolean).join(' · '),
+        lat: Number(lat),
+        lng: Number(lng),
+        priority: 3,
+      };
+    });
+  }
+
+  async function searchPhoton(q, bounded = true) {
+    const { cLat, cLng, minLng, minLat, maxLng, maxLat } = getSearchBbox();
+    const bboxParam = bounded ? `&bbox=${minLng.toFixed(4)},${minLat.toFixed(4)},${maxLng.toFixed(4)},${maxLat.toFixed(4)}` : '';
+    const url = `https://photon.komoot.io/api/?lat=${cLat.toFixed(4)}&lon=${cLng.toFixed(4)}${bboxParam}&limit=10&q=${encodeURIComponent(q)}`;
+    const resp = await fetch(url);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return (data.features || []).map((f) => {
+      const [lng, lat] = f.geometry?.coordinates || [];
+      const p = f.properties || {};
+      const streetLine = [p.street, p.housenumber].filter(Boolean).join(', ');
+      const title = p.name || streetLine || q;
+      const subParts = [];
+      if (p.name && streetLine) subParts.push(streetLine);
+      if (p.city && p.city !== title) subParts.push(p.city);
+      const isPoi = Boolean(p.osm_key && ['amenity', 'shop', 'tourism', 'leisure', 'historic', 'building'].includes(p.osm_key) && p.name);
+      return {
+        name: title,
+        address: subParts.join(', ') || p.state || '',
+        lat: Number(lat),
+        lng: Number(lng),
+        priority: isPoi ? 2 : 1,
+      };
+    });
+  }
+
+  async function searchNominatim(q, bounded = true) {
+    const { minLng, minLat, maxLng, maxLat } = getSearchBbox();
+    const viewbox = `${minLng.toFixed(4)},${maxLat.toFixed(4)},${maxLng.toFixed(4)},${minLat.toFixed(4)}`;
+    const boundParam = bounded ? `&viewbox=${encodeURIComponent(viewbox)}&bounded=1` : `&viewbox=${encodeURIComponent(viewbox)}`;
+    const url = `https://nominatim.openstreetmap.org/search?format=json&accept-language=ru&addressdetails=1&limit=6${boundParam}&q=${encodeURIComponent(q)}`;
+    const resp = await fetch(url);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return data.map((item) => {
+      const a = item.address || {};
+      const streetLine = [a.road || a.pedestrian, a.house_number].filter(Boolean).join(', ');
+      const parts = (item.display_name || '').split(',').map((s) => s.trim());
+      const title = item.name || streetLine || parts[0] || q;
+      const sub = [streetLine && streetLine !== title ? streetLine : '', a.city || a.town || ''].filter(Boolean).join(', ') || parts.slice(1, 3).join(', ');
+      const isPoi = Boolean(item.class && ['amenity', 'shop', 'tourism', 'leisure', 'historic'].includes(item.class));
+      return {
+        name: title,
+        address: sub,
+        lat: parseFloat(item.lat),
+        lng: parseFloat(item.lon),
+        priority: isPoi ? 2 : 1,
+      };
+    });
+  }
+
+  async function search(query, { yandexSearchApiKey = '' } = {}) {
     const q = (query || '').trim();
     if (!q) return [];
 
-    const cacheKey = `${engine}:s:${q.toLowerCase()}`;
+    // 1. Вставленные координаты или ссылка из Яндекс Карт / 2ГИС
+    const parsed = parseCoordsFromQuery(q);
+    if (parsed) {
+      const addr = await reverseGeocode(parsed.lat, parsed.lng);
+      return [{
+        name: addr || parsed.label,
+        address: `${parsed.label} · ${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}`,
+        lat: parsed.lat,
+        lng: parsed.lng,
+      }];
+    }
+
+    const searchKey = (yandexSearchApiKey || '').trim();
+    const cacheKey = `${searchKey ? 'ys' : 'osm'}:${q.toLowerCase()}`;
     if (geocodeCache.has(cacheKey)) return geocodeCache.get(cacheKey);
 
     let items = [];
-    if (engine === 'yandex' && window.ymaps) {
+
+    // 2. Если есть ключ «API Поиска по организациям» Яндекса — ищем в первую очередь там!
+    if (searchKey) {
       try {
-        const bounds = map.getBounds();
-        const res = await window.ymaps.geocode(q, { boundedBy: bounds, results: 6 });
-        res.geoObjects.each((obj) => {
-          const coords = obj.geometry.getCoordinates();
-          items.push({
-            name: obj.properties.get('name') || q,
-            address: obj.properties.get('text') || obj.properties.get('description') || '',
-            lat: coords[0],
-            lng: coords[1],
-          });
-        });
+        items = await searchYandexOrgs(q, searchKey);
       } catch (e) {
-        console.warn('Яндекс Геокодер недоступен, используем фоллбэк поиска:', e);
+        console.warn('Ошибка Яндекс Поиска по организациям:', e);
       }
     }
 
+    // 3. Комбинированный быстрый поиск по области карты (Photon + Nominatim bounded)
     if (!items.length) {
-      try {
-        const [cLat, cLng] = getCenter();
-        const viewbox = `${cLng - 0.35},${cLat + 0.25},${cLng + 0.35},${cLat - 0.25}`;
-        const url = `https://nominatim.openstreetmap.org/search?format=json&accept-language=ru&limit=6&viewbox=${encodeURIComponent(viewbox)}&q=${encodeURIComponent(q)}`;
-        const resp = await fetch(url);
-        if (resp.ok) {
-          const data = await resp.json();
-          items = data.map((item) => {
-            const parts = (item.display_name || '').split(',').map((s) => s.trim());
-            return {
-              name: item.name || parts[0] || q,
-              address: parts.slice(0, 3).join(', '),
-              lat: parseFloat(item.lat),
-              lng: parseFloat(item.lon),
-            };
-          });
-        }
-      } catch (e) {
-        console.warn('Ошибка поиска Nominatim:', e);
+      const [ph, nom] = await Promise.allSettled([
+        searchPhoton(q, true),
+        searchNominatim(q, true),
+      ]);
+      const combined = [
+        ...(ph.status === 'fulfilled' ? ph.value : []),
+        ...(nom.status === 'fulfilled' ? nom.value : []),
+      ];
+
+      // Если внутри города пусто (например, ищут место в отпуске) — расширяем поиск шире
+      if (!combined.length) {
+        const [phWide, nomWide] = await Promise.allSettled([
+          searchPhoton(q, false),
+          searchNominatim(q, false),
+        ]);
+        combined.push(
+          ...(phWide.status === 'fulfilled' ? phWide.value : []),
+          ...(nomWide.status === 'fulfilled' ? nomWide.value : []),
+        );
       }
+
+      combined.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+      items = dedupeSearchItems(combined).slice(0, 7);
     }
 
     geocodeCache.set(cacheKey, items);

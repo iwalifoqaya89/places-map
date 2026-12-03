@@ -106,6 +106,8 @@
     themeGroup: document.getElementById('themeGroup'),
     settingsYandexKey: document.getElementById('settingsYandexKey'),
     saveYandexKeyBtn: document.getElementById('saveYandexKeyBtn'),
+    settingsYandexSearchKey: document.getElementById('settingsYandexSearchKey'),
+    saveYandexSearchKeyBtn: document.getElementById('saveYandexSearchKeyBtn'),
     settingsName1: document.getElementById('settingsName1'),
     settingsName2: document.getElementById('settingsName2'),
     saveNamesBtn: document.getElementById('saveNamesBtn'),
@@ -139,6 +141,13 @@
     const prefs = window.PlacesStorage.loadPrefs();
     const prefKey = (prefs.yandexMapsApiKey || '').trim();
     const cfgKey = (window.APP_CONFIG.yandexMapsApiKey || '').trim();
+    return prefKey || cfgKey || '';
+  }
+
+  function getActiveYandexSearchKey() {
+    const prefs = window.PlacesStorage.loadPrefs();
+    const prefKey = (prefs.yandexSearchApiKey || '').trim();
+    const cfgKey = (window.APP_CONFIG.yandexSearchApiKey || '').trim();
     return prefKey || cfgKey || '';
   }
 
@@ -766,7 +775,9 @@
       .filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || (p.address || '').toLowerCase().includes(q.toLowerCase()))
       .slice(0, 3);
 
-    const mapMatches = await window.MapAdapter.search(q);
+    const mapMatches = await window.MapAdapter.search(q, {
+      yandexSearchApiKey: getActiveYandexSearchKey(),
+    });
 
     if (!localMatches.length && !mapMatches.length) {
       el.searchResults.innerHTML = `<div class="search-result-item"><span class="muted small">Ничего не нашлось — можно поставить точку прямо на карте.</span></div>`;
@@ -1040,6 +1051,7 @@
     el.settingsBtn.addEventListener('click', () => {
       const partners = getPartners();
       el.settingsYandexKey.value = getActiveYandexKey();
+      el.settingsYandexSearchKey.value = getActiveYandexSearchKey();
       el.settingsName1.value = partners.partner1.name;
       el.settingsName2.value = partners.partner2.name;
       el.settingsSyncInfo.textContent =
@@ -1065,6 +1077,13 @@
       closeAllSheets();
       await bootMap();
       showMiniToast(key ? 'Яндекс Карты подключены' : 'Включён режим OSM');
+    });
+
+    el.saveYandexSearchKeyBtn.addEventListener('click', () => {
+      const key = el.settingsYandexSearchKey.value.trim();
+      window.PlacesStorage.savePrefs({ yandexSearchApiKey: key });
+      closeAllSheets();
+      showMiniToast(key ? 'Яндекс Поиск подключён' : 'Используется стандартный поиск');
     });
 
     el.saveNamesBtn.addEventListener('click', () => {

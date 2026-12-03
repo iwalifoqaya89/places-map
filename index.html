@@ -323,13 +323,17 @@
           </div>
 
           <div class="settings-card">
-            <h3>Ключ Яндекс Карт</h3>
+            <h3>Ключи Яндекс Карт</h3>
             <p class="muted small">
-              Указывается для живой карты Екатеринбурга с маршрутами и заведениями.
+              Первый ключ — для самой карты (JavaScript API). Второй — опционально для «API Поиска по организациям» (ищет все кафе и рестораны как в Яндекс Картах).
             </p>
             <div class="inline-field">
-              <input id="settingsYandexKey" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+              <input id="settingsYandexKey" type="text" placeholder="Ключ JavaScript API" />
               <button id="saveYandexKeyBtn" class="btn btn-primary btn-sm" type="button">Применить</button>
+            </div>
+            <div class="inline-field">
+              <input id="settingsYandexSearchKey" type="text" placeholder="Ключ Поиска по организациям (опционально)" />
+              <button id="saveYandexSearchKeyBtn" class="btn btn-secondary btn-sm" type="button">Сохранить</button>
             </div>
           </div>
 

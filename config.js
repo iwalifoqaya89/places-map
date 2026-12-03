@@ -10,6 +10,9 @@ window.APP_CONFIG = {
   // API-ключ Яндекс Карт JS API 2.1
   yandexMapsApiKey: '652ef7ee-0d98-43e8-97c3-32039deb47f1',
 
+  // API-ключ «API Поиска по организациям» Яндекса (опционально, бесплатный тариф до 500 запр./день)
+  yandexSearchApiKey: '',
+
   // Пара: в Telegram Mini App пользователь определяется автоматически по telegramId или username
   partners: {
     partner1: {
