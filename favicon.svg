@@ -1,18 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fbf3e6"/>
-      <stop offset="100%" stop-color="#efe0cb"/>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCECD7"/>
+      <stop offset="55%" stop-color="#F5D9BC"/>
+      <stop offset="100%" stop-color="#E8C29F"/>
     </linearGradient>
-    <linearGradient id="pin" x1="0.2" y1="0" x2="0.8" y2="1">
-      <stop offset="0%" stop-color="#df7554"/>
-      <stop offset="100%" stop-color="#b84b32"/>
+    <radialGradient id="sun2" cx="0.28" cy="0.2" r="0.65">
+      <stop offset="0%" stop-color="#FFF9EC" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#F5D9BC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="river2" x1="0" y1="0.8" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#87B0AC"/>
+      <stop offset="100%" stop-color="#A6C8C3"/>
     </linearGradient>
+    <linearGradient id="pin2" x1="0.2" y1="0.05" x2="0.8" y2="0.95">
+      <stop offset="0%" stop-color="#E56F61"/>
+      <stop offset="55%" stop-color="#C94B4B"/>
+      <stop offset="100%" stop-color="#9A313C"/>
+    </linearGradient>
+    <radialGradient id="pinLight2" cx="0.36" cy="0.22" r="0.46">
+      <stop offset="0%" stop-color="#FFD0C6" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#E56F61" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow2" x="-25%" y="-20%" width="150%" height="155%">
+      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#6B2B2B" flood-opacity="0.28"/>
+    </filter>
   </defs>
-  <rect width="128" height="128" rx="32" fill="url(#bg)"/>
-  <path d="M-10 92 C 26 78, 42 54, 70 64 C 98 74, 114 52, 138 38" fill="none" stroke="#9dbab6" stroke-width="14" stroke-linecap="round" opacity="0.62"/>
-  <path d="M24 12 L52 120 M92 10 L76 118 M10 42 L120 30" stroke="#dccab2" stroke-width="2.5" opacity="0.55"/>
-  <ellipse cx="64" cy="103" rx="18" ry="5.5" fill="#7a4c36" opacity="0.2"/>
-  <path d="M64 20 C 43 20, 28 35, 28 55 C 28 79, 58 99, 64 103 C 70 99, 100 79, 100 55 C 100 35, 85 20, 64 20 Z" fill="url(#pin)"/>
-  <path d="M64 70 C 64 70, 48 60, 48 50 C 48 44.5, 52.2 40.5, 57.2 40.5 C 60.4 40.5, 62.8 42.2, 64 44.6 C 65.2 42.2, 67.6 40.5, 70.8 40.5 C 75.8 40.5, 80 44.5, 80 50 C 80 60, 64 70, 64 70 Z" fill="#fffaf2"/>
+
+  <rect width="512" height="512" fill="url(#bg2)"/>
+  <rect width="512" height="512" fill="url(#sun2)"/>
+
+  <!-- Контурные тёплые линии карты -->
+  <g stroke="#DCBA96" stroke-width="4" opacity="0.55" fill="none">
+    <path d="M-20 120 Q 170 150, 532 95"/>
+    <path d="M-20 385 Q 250 340, 532 410"/>
+    <path d="M136 -20 Q 170 220, 122 532"/>
+    <path d="M384 -20 Q 340 240, 396 532"/>
+  </g>
+
+  <!-- Изогнутая река с кремовым берегом -->
+  <path d="M-30 330 C 110 295, 162 196, 272 238 C 378 278, 428 188, 545 142"
+        fill="none" stroke="#FBF0E0" stroke-width="56" stroke-linecap="round" opacity="0.72"/>
+  <path d="M-30 330 C 110 295, 162 196, 272 238 C 378 278, 428 188, 545 142"
+        fill="none" stroke="url(#river2)" stroke-width="38" stroke-linecap="round" opacity="0.7"/>
+
+  <!-- Тёплый ореол-точка на карте -->
+  <ellipse cx="256" cy="406" rx="76" ry="22" fill="#B84B32" opacity="0.14"/>
+  <ellipse cx="256" cy="406" rx="44" ry="12" fill="#8C2F2B" opacity="0.2"/>
+
+  <!-- Пин с белой кремовой окантовкой -->
+  <g filter="url(#shadow2)">
+    <path d="M256 80 C 171 80, 108 143, 108 224 C 108 320, 224 396, 249 411 C 253.5 413.5, 258.5 413.5, 263 411 C 288 396, 404 320, 404 224 C 404 143, 341 80, 256 80 Z"
+          fill="#FFF8EE"/>
+    <path d="M256 92 C 178 92, 120 149, 120 224 C 120 312, 227 383, 250 397 C 254 399.5, 258 399.5, 262 397 C 285 383, 392 312, 392 224 C 392 149, 334 92, 256 92 Z"
+          fill="url(#pin2)"/>
+    <path d="M256 92 C 178 92, 120 149, 120 224 C 120 312, 227 383, 250 397 C 254 399.5, 258 399.5, 262 397 C 285 383, 392 312, 392 224 C 392 149, 334 92, 256 92 Z"
+          fill="url(#pinLight2)"/>
+  </g>
+
+  <!-- Кремово-золотистое сердце -->
+  <path d="M256 286 C 256 286, 190 243, 190 198 C 190 174, 208 156, 231 156 C 245 156, 252.5 164, 256 173 C 259.5 164, 267 156, 281 156 C 304 156, 322 174, 322 198 C 322 243, 256 286, 256 286 Z"
+        fill="#FFF8EC"/>
+
+  <!-- Маленькая уютная искра -->
+  <path d="M366 112 L372 128 L388 134 L372 140 L366 156 L360 140 L344 134 L360 128 Z" fill="#FFF9EE" opacity="0.92"/>
 </svg>
