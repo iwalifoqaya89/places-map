@@ -19,9 +19,9 @@ window.MapAdapter = (() => {
   const CATEGORY_SVG = {
     coffee: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>`,
     food: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>`,
+    bar: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 22h8"/><path d="M12 11v11"/><path d="M19 3H5l7 8 7-8Z"/></svg>`,
     walk: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-7"/><path d="M7 15h10l-3.5-6h2L12 3 8.5 9h2L7 15Z"/></svg>`,
     fun: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 12h20"/></svg>`,
-    trip: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9L18 10l-2-4H8L6 10l-2.5 1.1C2.7 11.3 2 12.1 2 13v3c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>`,
     other: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
   };
 
@@ -422,10 +422,10 @@ window.MapAdapter = (() => {
   function guessCategoryFromYandex(tags = [], subtitle = '') {
     const hay = `${tags.join(' ')} ${subtitle}`.toLowerCase();
     if (/кофейн|coffee|пекарн|кондитер|bakery/.test(hay)) return 'coffee';
-    if (/ресторан|кафе|бар|паб|пицц|суши|бургер|бистро|гастро|питани|restaurant|cafe|bar|fast food/.test(hay)) return 'food';
+    if (/бар|паб|винотек|рюмочн|коктейл|пивн|винн|лаунж|кальян|bar|pub|wine|lounge/.test(hay)) return 'bar';
+    if (/ресторан|кафе|пицц|суши|бургер|бистро|гастро|питани|restaurant|cafe|fast food/.test(hay)) return 'food';
     if (/парк|сквер|набережн|сад|лес|озер|пруд|park|garden|beach/.test(hay)) return 'walk';
     if (/кино|театр|музей|выставк|галере|квест|концерт|клуб|боулинг|cinema|theatre|museum/.test(hay)) return 'fun';
-    if (/база отдыха|глэмпинг|отель|гостиниц|санатори|курорт|гора|скал|hotel|resort/.test(hay)) return 'trip';
     return 'other';
   }
 

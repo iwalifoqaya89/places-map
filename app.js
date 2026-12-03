@@ -11,9 +11,9 @@
   const CATEGORY_META = {
     coffee: 'Кофе',
     food: 'Рестораны',
+    bar: 'Бары',
     walk: 'Прогулки',
     fun: 'Досуг',
-    trip: 'Поездки',
     other: 'Другое',
   };
 
@@ -547,6 +547,7 @@
 
     const visitedCoffee = visited.filter((p) => p.category === 'coffee').length;
     const visitedFood = visited.filter((p) => p.category === 'food').length;
+    const visitedBar = visited.filter((p) => p.category === 'bar').length;
     const walkCount = places.filter((p) => p.category === 'walk').length;
 
     const achievements = [
@@ -557,6 +558,7 @@
       { icon: '🗺️', title: 'Мечтатели', desc: 'Соберите 5 мест в «Хотим посетить»', cur: wishlist.length, goal: 5 },
       { icon: '☕', title: 'Кофеманы Екб', desc: 'Посетите вместе 3 кофейни', cur: visitedCoffee, goal: 3 },
       { icon: '🍽️', title: 'Гурманы', desc: 'Посетите вместе 3 ресторана', cur: visitedFood, goal: 3 },
+      { icon: '🍸', title: 'Коктейльный вечер', desc: 'Посетите вместе 2 бара', cur: visitedBar, goal: 2 },
       { icon: '🌿', title: 'Романтики прогулок', desc: 'Отметьте 3 места для прогулок', cur: walkCount, goal: 3 },
       { icon: '🏆', title: 'Покорители Екб', desc: 'Соберите 10 мест на общей карте', cur: places.length, goal: 10 },
       { icon: '📸', title: 'Фотоальбом пары', desc: 'Добавьте 3 фото-воспоминания к местам', cur: allPhotos.length, goal: 3 },
