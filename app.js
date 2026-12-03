@@ -57,13 +57,11 @@
   };
 
   const el = {
+    topShell: document.querySelector('.top-shell'),
     searchInput: document.getElementById('searchInput'),
     searchClearBtn: document.getElementById('searchClearBtn'),
     searchResults: document.getElementById('searchResults'),
-    viewToggleBtn: document.getElementById('viewToggleBtn'),
-    viewToggleIcon: document.getElementById('viewToggleIcon'),
-    memoriesToggleBtn: document.getElementById('memoriesToggleBtn'),
-    settingsBtn: document.getElementById('settingsBtn'),
+    bottomTabBar: document.getElementById('bottomTabBar'),
     mapEngineBadge: document.getElementById('mapEngineBadge'),
     syncStatusBadge: document.getElementById('syncStatusBadge'),
     partnerSwitcher: document.getElementById('partnerSwitcher'),
@@ -1309,12 +1307,33 @@
     sheetEl.classList.remove('hidden');
   }
 
+  function openSettingsModal() {
+    const partners = getPartners();
+    el.settingsYandexKey.value = getActiveYandexKey();
+    el.settingsYandexSearchKey.value = getActiveYandexSuggestKey();
+    el.settingsName1.value = partners.partner1.name;
+    el.settingsName2.value = partners.partner2.name;
+    el.settingsSyncInfo.textContent =
+      window.PlacesStorage.getMode() === 'supabase'
+        ? 'Подключён Supabase Realtime — все изменения мгновенно синхронизируются между вашими телефонами.'
+        : 'Локальный режим. Открой вторую вкладку и переключи там профиль на Викулю — изменения появятся мгновенно.';
+    openSheet(el.settingsSheet);
+    updateTabBarUI('more');
+  }
+
+  function updateTabBarUI(activeTab) {
+    el.bottomTabBar.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === activeTab);
+    });
+  }
+
   function closeAllSheets(clearSelection = true) {
     el.sheetBackdrop.classList.add('hidden');
     el.placeSheet.classList.add('hidden');
     el.formSheet.classList.add('hidden');
     el.settingsSheet.classList.add('hidden');
     state.confirmDeleteId = null;
+    updateTabBarUI(state.viewMode);
     if (clearSelection && state.selectedPlaceId) {
       state.selectedPlaceId = null;
       window.MapAdapter.setSelected(null);
@@ -1322,15 +1341,18 @@
   }
 
   function setViewMode(mode) {
+    if (mode === 'more') {
+      openSettingsModal();
+      return;
+    }
     state.viewMode = mode;
     const isList = mode === 'list';
     const isMemories = mode === 'memories';
     el.listView.classList.toggle('hidden', !isList);
     el.memoriesView.classList.toggle('hidden', !isMemories);
-    el.viewToggleBtn.classList.toggle('active', isList);
-    el.memoriesToggleBtn.classList.toggle('active', isMemories);
-    el.viewToggleIcon.innerHTML = isList ? ICONS.map : ICONS.list;
+    el.topShell.classList.toggle('compact-hidden', isMemories);
     el.fabGroup.classList.toggle('hidden', isMemories);
+    updateTabBarUI(mode);
 
     if (isList || isMemories) {
       closeAllSheets();
@@ -1474,13 +1496,22 @@
       hideSearchResults();
     });
 
-    // Переключатель вида
-    el.viewToggleBtn.addEventListener('click', () => {
-      setViewMode(state.viewMode === 'list' ? 'map' : 'list');
-    });
-
-    el.memoriesToggleBtn.addEventListener('click', () => {
-      setViewMode(state.viewMode === 'memories' ? 'map' : 'memories');
+    // Нижний Tab Bar
+    el.bottomTabBar.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        haptic('light');
+        const tab = btn.dataset.tab;
+        if (tab === 'more') {
+          if (!el.settingsSheet.classList.contains('hidden')) {
+            closeAllSheets();
+          } else {
+            openSettingsModal();
+          }
+          return;
+        }
+        closeAllSheets();
+        setViewMode(tab);
+      });
     });
 
     el.photoLightboxClose.addEventListener('click', closePhotoLightbox);
@@ -1657,20 +1688,7 @@
       openPlaceById(newPlace.id, true);
     });
 
-    // Настройки
-    el.settingsBtn.addEventListener('click', () => {
-      const partners = getPartners();
-      el.settingsYandexKey.value = getActiveYandexKey();
-      el.settingsYandexSearchKey.value = getActiveYandexSuggestKey();
-      el.settingsName1.value = partners.partner1.name;
-      el.settingsName2.value = partners.partner2.name;
-      el.settingsSyncInfo.textContent =
-        window.PlacesStorage.getMode() === 'supabase'
-          ? 'Подключён Supabase Realtime — все изменения мгновенно синхронизируются между вашими телефонами.'
-          : 'Локальный режим. Открой вторую вкладку и переключи там профиль на Викулю — изменения появятся мгновенно.';
-      openSheet(el.settingsSheet);
-    });
-
+    // Настройки (открываются из вкладки «Ещё» в Tab Bar)
     el.settingsCloseBtn.addEventListener('click', closeAllSheets);
 
     el.themeGroup.querySelectorAll('[data-theme]').forEach((btn) => {
@@ -1735,7 +1753,6 @@
   }
 
   async function start() {
-    el.viewToggleIcon.innerHTML = ICONS.list;
     initTelegram();
 
     const prefs = window.PlacesStorage.loadPrefs();

@@ -590,7 +590,7 @@ html, body {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(22px + var(--safe-bottom));
+  bottom: calc(90px + var(--safe-bottom));
   width: min(calc(100% - 24px), 440px);
   border-radius: var(--radius-lg);
   padding: 13px 15px;
@@ -614,11 +614,11 @@ html, body {
 
 .picker-banner-actions { display: flex; gap: 6px; flex-shrink: 0; }
 
-/* Плавающие кнопки */
+/* Плавающие кнопки над Tab Bar */
 .fab-group {
   position: absolute;
-  right: 16px;
-  bottom: calc(36px + var(--safe-bottom));
+  right: 14px;
+  bottom: calc(92px + var(--safe-bottom));
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -663,7 +663,7 @@ html, body {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(24px + var(--safe-bottom));
+  bottom: calc(92px + var(--safe-bottom));
   width: min(calc(100% - 24px), 440px);
   z-index: 22;
   border-radius: var(--radius-lg);
@@ -774,14 +774,77 @@ html, body {
   animation: fadeUp 0.22s var(--ease);
 }
 
-/* Режим списка */
+/* Режим списка и Копилки */
 .list-view {
   position: absolute;
   inset: 0;
   z-index: 15;
   background: var(--bg-secondary);
-  padding: calc(136px + var(--safe-top)) 14px calc(98px + var(--safe-bottom));
+  padding: calc(130px + var(--safe-top)) 14px calc(108px + var(--safe-bottom));
   overflow-y: auto;
+}
+
+.memories-view {
+  padding-top: calc(22px + var(--safe-top));
+}
+
+/* Нижняя плавающая стеклянная панель вкладок (Tab Bar) */
+.bottom-tab-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(calc(100% - 24px), 400px);
+  height: 62px;
+  z-index: 30;
+  border-radius: 24px;
+  padding: 5px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  box-shadow: var(--shadow);
+}
+
+.tab-item {
+  border: none;
+  background: transparent;
+  color: var(--hint);
+  font-family: inherit;
+  border-radius: 19px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), color 0.18s ease, transform 0.14s var(--ease);
+}
+
+.tab-item span {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.tab-item:active {
+  transform: scale(0.94);
+}
+
+.tab-item.active {
+  background: var(--primary-gradient);
+  color: var(--primary-text);
+  box-shadow: 0 4px 14px rgba(191, 83, 58, 0.28);
+}
+
+.top-shell.compact-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-10px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.top-shell {
+  transition: opacity 0.18s ease, transform 0.18s ease;
 }
 
 .list-container {
@@ -984,7 +1047,7 @@ html, body {
   .sheet-panel {
     left: 14px;
     top: 118px;
-    bottom: 16px;
+    bottom: 88px;
     transform: none;
     width: 404px;
     max-height: none;
