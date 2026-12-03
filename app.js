@@ -62,6 +62,7 @@
     searchResults: document.getElementById('searchResults'),
     viewToggleBtn: document.getElementById('viewToggleBtn'),
     viewToggleIcon: document.getElementById('viewToggleIcon'),
+    memoriesToggleBtn: document.getElementById('memoriesToggleBtn'),
     settingsBtn: document.getElementById('settingsBtn'),
     mapEngineBadge: document.getElementById('mapEngineBadge'),
     syncStatusBadge: document.getElementById('syncStatusBadge'),
@@ -74,6 +75,12 @@
     listTitle: document.getElementById('listTitle'),
     listSubtitle: document.getElementById('listSubtitle'),
     placesList: document.getElementById('placesList'),
+    memoriesView: document.getElementById('memoriesView'),
+    memoriesContent: document.getElementById('memoriesContent'),
+    photoLightbox: document.getElementById('photoLightbox'),
+    photoLightboxImg: document.getElementById('photoLightboxImg'),
+    photoLightboxCaption: document.getElementById('photoLightboxCaption'),
+    photoLightboxClose: document.getElementById('photoLightboxClose'),
     fabGroup: document.getElementById('fabGroup'),
     randomPlaceBtn: document.getElementById('randomPlaceBtn'),
     locateBtn: document.getElementById('locateBtn'),
@@ -277,12 +284,16 @@
   }
 
   function renderAll({ skipList = false } = {}) {
+    window.MapAdapter.setCurrentPartner(state.currentPartner);
     updateCounters();
     updatePartnerSwitcherUI();
     const filtered = getFilteredPlaces();
     window.MapAdapter.renderPlaces(filtered, state.selectedPlaceId);
     if (!skipList && state.viewMode === 'list') {
       renderList(filtered);
+    }
+    if (state.viewMode === 'memories') {
+      renderMemories();
     }
 
     if (state.selectedPlaceId && !el.placeSheet.classList.contains('hidden')) {
@@ -320,8 +331,11 @@
     const { partner1, partner2 } = getPartners();
     el.placesList.innerHTML = places.map((p) => {
       const st = STATUS_META[p.status] || STATUS_META.wishlist;
-      const r1 = p.reviews?.partner1?.rating || 0;
-      const r2 = p.reviews?.partner2?.rating || 0;
+      const r1 = Number(p.reviews?.partner1?.rating || 0);
+      const r2 = Number(p.reviews?.partner2?.rating || 0);
+      const isVisited = p.status === 'loved' || p.status === 'disliked';
+      const hideP1 = isVisited && state.currentPartner === 'partner2' && r1 > 0 && r2 === 0;
+      const hideP2 = isVisited && state.currentPartner === 'partner1' && r2 > 0 && r1 === 0;
       const svg = window.MapAdapter.getCategorySvg(p.category);
 
       return `
@@ -339,11 +353,11 @@
           <div class="place-card-ratings">
             <span class="rating-chip">
               <span class="avatar-dot avatar-p1">${escapeHtml(partner1.initial)}</span>
-              <span>${escapeHtml(partner1.name)}: ${r1 ? `<span class="star-accent">★ ${r1}</span>` : '<span class="muted">—</span>'}</span>
+              <span>${escapeHtml(partner1.name)}: ${hideP1 ? '<span class="muted">🔒 скрыто</span>' : (r1 ? `<span class="star-accent">★ ${r1}</span>` : '<span class="muted">—</span>')}</span>
             </span>
             <span class="rating-chip">
               <span class="avatar-dot avatar-p2">${escapeHtml(partner2.initial)}</span>
-              <span>${escapeHtml(partner2.name)}: ${r2 ? `<span class="star-accent">★ ${r2}</span>` : '<span class="muted">—</span>'}</span>
+              <span>${escapeHtml(partner2.name)}: ${hideP2 ? '<span class="muted">🔒 скрыто</span>' : (r2 ? `<span class="star-accent">★ ${r2}</span>` : '<span class="muted">—</span>')}</span>
             </span>
           </div>
         </article>
@@ -385,7 +399,7 @@
     }
   }
 
-  function notifyAction({ action, place, rating, note, reaction, commentText }) {
+  function notifyAction({ action, place, rating, otherRating, note, reaction, commentText }) {
     const actor = getPartner(state.currentPartner);
     const receiver = getPartner(getOtherPartnerId(state.currentPartner));
     const st = STATUS_META[place.status] || STATUS_META.wishlist;
@@ -396,6 +410,12 @@
       if (note) text += `<br><i>«${escapeHtml(note)}»</i>`;
     } else if (action === 'status') {
       text = `<b>${escapeHtml(actor.name)}</b> перенёс(ла) <b>${escapeHtml(place.name)}</b> в «${st.label}»`;
+    } else if (action === 'secret_review') {
+      text = `🔒 <b>${escapeHtml(actor.name)}</b> поставил(а) тайную оценку <b>${escapeHtml(place.name)}</b>! Поставь свою, чтобы раскрыть.`;
+    } else if (action === 'reveal_review') {
+      const diff = Math.abs(Number(rating || 0) - Number(otherRating || 0));
+      const matchWord = diff === 0 ? 'Идеальное совпадение!' : diff === 1 ? 'Почти на одной волне!' : 'Разные вкусы 😄';
+      text = `🎉 Оценки <b>${escapeHtml(place.name)}</b> раскрыты! ★ ${rating} и ★ ${otherRating} — ${matchWord}`;
     } else if (action === 'review') {
       const stars = rating ? ` · ${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}` : '';
       text = `<b>${escapeHtml(actor.name)}</b> обновил(а) отзыв о <b>${escapeHtml(place.name)}</b>${stars}`;
@@ -404,6 +424,8 @@
       text = `${escapeHtml(reaction)} <b>${escapeHtml(actor.name)}</b> отреагировал(а) на <b>${escapeHtml(place.name)}</b>`;
     } else if (action === 'comment') {
       text = `<b>${escapeHtml(actor.name)}</b> написал(а) к <b>${escapeHtml(place.name)}</b>:<br><i>«${escapeHtml(commentText)}»</i>`;
+    } else if (action === 'photo') {
+      text = `📸 <b>${escapeHtml(actor.name)}</b> добавил(а) фото к месту <b>${escapeHtml(place.name)}</b>`;
     }
 
     if (text) {
@@ -415,6 +437,7 @@
         placeName: place.name,
         status: place.status,
         rating,
+        otherRating,
         note,
         reaction,
         commentText,
@@ -446,6 +469,246 @@
     });
   }
 
+  // ---- Сжатие фото для быстрого хранения ----
+  function compressImageFile(file, maxDim = 760, quality = 0.74) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Некорректное изображение'));
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openPhotoLightbox(src, caption) {
+    el.photoLightboxImg.src = src;
+    el.photoLightboxCaption.textContent = caption || '';
+    el.photoLightbox.classList.remove('hidden');
+  }
+
+  function closePhotoLightbox() {
+    el.photoLightbox.classList.add('hidden');
+    el.photoLightboxImg.src = '';
+  }
+
+  // ---- Экран «Копилка воспоминаний и ачивки пары» ----
+  function renderMemories() {
+    const partners = getPartners();
+    const places = state.places;
+    const visited = places.filter((p) => p.status === 'loved' || p.status === 'disliked');
+    const loved = places.filter((p) => p.status === 'loved');
+    const wishlist = places.filter((p) => p.status === 'wishlist');
+
+    // Совпадение вкусов по раскрытым парным оценкам
+    const bothRated = visited.filter((p) => Number(p.reviews?.partner1?.rating || 0) > 0 && Number(p.reviews?.partner2?.rating || 0) > 0);
+    let exactMatches = 0;
+    let matchScoreSum = 0;
+    bothRated.forEach((p) => {
+      const r1 = Number(p.reviews.partner1.rating);
+      const r2 = Number(p.reviews.partner2.rating);
+      const diff = Math.abs(r1 - r2);
+      if (diff === 0) exactMatches += 1;
+      matchScoreSum += Math.max(0, 100 - diff * 25);
+    });
+    const matchPercent = bothRated.length ? Math.round(matchScoreSum / bothRated.length) : null;
+
+    // Комментарии, совпадения реакций и все фото
+    let totalComments = 0;
+    let matchedReactionPlaces = 0;
+    const allPhotos = [];
+    places.forEach((p) => {
+      totalComments += (p.comments || []).length;
+      const r1 = p.reactions?.partner1 || [];
+      const r2 = p.reactions?.partner2 || [];
+      if (r1.some((k) => r2.includes(k))) matchedReactionPlaces += 1;
+      (p.photos || []).forEach((ph) => {
+        allPhotos.push({ ...ph, placeId: p.id, placeName: p.name });
+      });
+    });
+
+    const visitedCoffee = visited.filter((p) => p.category === 'coffee').length;
+    const visitedFood = visited.filter((p) => p.category === 'food').length;
+    const walkCount = places.filter((p) => p.category === 'walk').length;
+
+    const achievements = [
+      { icon: '📍', title: 'Первая точка', desc: 'Отметьте первое место на общей карте', cur: places.length, goal: 1 },
+      { icon: '❤️', title: 'Первое свидание', desc: 'Посетите вместе первое место', cur: visited.length, goal: 1 },
+      { icon: '🔓', title: 'Слепой тест', desc: 'Раскройте скрытые оценки вдвоём', cur: bothRated.length, goal: 1 },
+      { icon: '✨', title: 'На одной волне', desc: 'Поставьте одинаковые звёзды в одном месте', cur: exactMatches, goal: 1 },
+      { icon: '🗺️', title: 'Мечтатели', desc: 'Соберите 5 мест в «Хотим посетить»', cur: wishlist.length, goal: 5 },
+      { icon: '☕', title: 'Кофеманы Екб', desc: 'Посетите вместе 3 кофейни', cur: visitedCoffee, goal: 3 },
+      { icon: '🍽️', title: 'Гурманы', desc: 'Посетите вместе 3 ресторана', cur: visitedFood, goal: 3 },
+      { icon: '🌿', title: 'Романтики прогулок', desc: 'Отметьте 3 места для прогулок', cur: walkCount, goal: 3 },
+      { icon: '🏆', title: 'Покорители Екб', desc: 'Соберите 10 мест на общей карте', cur: places.length, goal: 10 },
+      { icon: '📸', title: 'Фотоальбом пары', desc: 'Добавьте 3 фото-воспоминания к местам', cur: allPhotos.length, goal: 3 },
+    ];
+
+    const unlockedCount = achievements.filter((a) => a.cur >= a.goal).length;
+
+    // Категории
+    const catCounts = Object.keys(CATEGORY_META).map((key) => ({
+      key,
+      label: CATEGORY_META[key],
+      count: places.filter((p) => p.category === key).length,
+    })).filter((c) => c.count > 0).sort((a, b) => b.count - a.count);
+    const maxCat = Math.max(1, ...catCounts.map((c) => c.count));
+
+    // Топ любимых мест
+    const topLoved = loved
+      .map((p) => {
+        const r1 = Number(p.reviews?.partner1?.rating || 0);
+        const r2 = Number(p.reviews?.partner2?.rating || 0);
+        const both = r1 > 0 && r2 > 0;
+        const avg = both ? (r1 + r2) / 2 : Math.max(r1, r2);
+        return { place: p, avg, both };
+      })
+      .sort((a, b) => b.avg - a.avg)
+      .slice(0, 4);
+
+    el.memoriesContent.innerHTML = `
+      <div class="memories-hero">
+        <div>
+          <div class="list-kicker">Копилка воспоминаний</div>
+          <h2>${escapeHtml(partners.partner1.name)} и ${escapeHtml(partners.partner2.name)}</h2>
+          <div class="muted small" style="margin-top:4px;">Открыто ачивок: ${unlockedCount} из ${achievements.length}</div>
+        </div>
+        <div class="memories-pair-avatars">
+          <span class="avatar-dot avatar-p1">${escapeHtml(partners.partner1.initial)}</span>
+          <span class="avatar-dot avatar-p2">${escapeHtml(partners.partner2.initial)}</span>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-num">${visited.length}</div>
+          <div class="stat-label">Посетили вместе</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">${wishlist.length}</div>
+          <div class="stat-label">Хотим посетить</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">${matchPercent !== null ? `${matchPercent}%` : '—'}</div>
+          <div class="stat-label">Совпадение вкусов</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">${totalComments + matchedReactionPlaces}</div>
+          <div class="stat-label">Комменты и матчи</div>
+        </div>
+      </div>
+
+      ${allPhotos.length ? `
+        <div class="memories-section-title">
+          <span>Фото-воспоминания</span>
+          <span class="small muted">${allPhotos.length} фото</span>
+        </div>
+        <div class="memories-gallery">
+          ${allPhotos.slice(0, 12).map((ph, idx) => `
+            <div class="photo-thumb" data-mem-photo="${idx}">
+              <img src="${ph.dataUrl}" alt="${escapeHtml(ph.placeName)}" loading="lazy" />
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="memories-section-title">
+        <span>Ачивки пары</span>
+        <span class="small muted">${unlockedCount}/${achievements.length}</span>
+      </div>
+      <div class="achievements-grid">
+        ${achievements.map((a) => {
+          const done = a.cur >= a.goal;
+          const pct = Math.min(100, Math.round((a.cur / a.goal) * 100));
+          return `
+            <div class="ach-card ${done ? 'unlocked' : ''}">
+              <div class="ach-top">
+                <span class="ach-icon">${a.icon}</span>
+                <span class="ach-badge">${done ? 'Открыто' : `${Math.min(a.cur, a.goal)}/${a.goal}`}</span>
+              </div>
+              <div class="ach-title">${a.title}</div>
+              <div class="ach-desc">${a.desc}</div>
+              ${done ? '' : `<div class="ach-bar"><div class="ach-bar-fill" style="width:${pct}%"></div></div>`}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      ${catCounts.length ? `
+        <div class="memories-section-title"><span>Наши интересы</span></div>
+        <div class="cat-bars-card">
+          ${catCounts.map((c) => `
+            <div class="cat-bar-row">
+              <div class="cat-bar-head">
+                <span>${c.label}</span>
+                <span class="muted">${c.count}</span>
+              </div>
+              <div class="ach-bar"><div class="ach-bar-fill" style="width:${Math.round((c.count / maxCat) * 100)}%"></div></div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${topLoved.length ? `
+        <div class="memories-section-title"><span>Наши любимые места</span></div>
+        <div class="places-list">
+          ${topLoved.map(({ place: p, avg, both }) => `
+            <article class="place-card-item" data-mem-open="${p.id}">
+              <div class="place-card-top">
+                <div class="place-card-title-wrap">
+                  <div class="cat-icon-box status-loved">${window.MapAdapter.getCategorySvg(p.category)}</div>
+                  <div>
+                    <div class="place-card-title">${escapeHtml(p.name)}</div>
+                    ${p.address ? `<div class="place-card-meta">${escapeHtml(p.address)}</div>` : ''}
+                  </div>
+                </div>
+                ${both ? `<span class="status-pill loved">★ ${Number.isInteger(avg) ? avg : avg.toFixed(1)}</span>` : `<span class="status-pill loved">Любимое</span>`}
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+
+    el.memoriesContent.querySelectorAll('[data-mem-open]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const id = card.dataset.memOpen;
+        setViewMode('map');
+        openPlaceById(id, true);
+      });
+    });
+
+    el.memoriesContent.querySelectorAll('[data-mem-photo]').forEach((thumb) => {
+      thumb.addEventListener('click', () => {
+        const ph = allPhotos[Number(thumb.dataset.memPhoto)];
+        if (ph) {
+          const author = getPartner(ph.author);
+          openPhotoLightbox(ph.dataUrl, `${ph.placeName} · ${author.name}`);
+        }
+      });
+    });
+  }
+
   // ---- Карточка места ----
   function openPlaceById(id, panMap = false) {
     const place = state.places.find((p) => p.id === id);
@@ -465,30 +728,65 @@
     const creator = getPartner(place.createdBy);
     const partners = getPartners();
 
-    const r1 = place.reviews?.partner1?.rating || 0;
-    const r2 = place.reviews?.partner2?.rating || 0;
+    const r1 = Number(place.reviews?.partner1?.rating || 0);
+    const r2 = Number(place.reviews?.partner2?.rating || 0);
+    const isWishlist = place.status === 'wishlist';
+    const isVisited = !isWishlist;
+    const myPid = state.currentPartner;
+    const otherPid = getOtherPartnerId(myPid);
+    const myRating = myPid === 'partner1' ? r1 : r2;
+    const otherRating = otherPid === 'partner1' ? r1 : r2;
+
+    // Скрытые оценки до раскрытия: пока ты не оценил посещённое место, оценка и отзыв партнёра скрыты!
+    const isPartnerReviewHidden = isVisited && otherRating > 0 && myRating === 0;
+    const areBothRevealed = isVisited && myRating > 0 && otherRating > 0;
+
     const rated = [r1, r2].filter((v) => v > 0);
     const avgVal = rated.length ? (rated.reduce((a, b) => a + b, 0) / rated.length) : 0;
-    const avgStr = rated.length
-      ? `★ ${Number.isInteger(avgVal) ? avgVal : avgVal.toFixed(1)} на двоих`
-      : 'без оценок';
+    const avgStr = isPartnerReviewHidden
+      ? '🔒 тайная оценка'
+      : (rated.length
+          ? `★ ${Number.isInteger(avgVal) ? avgVal : avgVal.toFixed(1)} на двоих`
+          : 'без оценок');
 
     const yandexUrl = `https://yandex.ru/maps/?pt=${place.lng},${place.lat}&z=16&l=map`;
     const gisUrl = `https://2gis.ru/geo/${place.lng},${place.lat}`;
 
-    const partnerOrder = [state.currentPartner, getOtherPartnerId(state.currentPartner)];
-    const isWishlist = place.status === 'wishlist';
+    const partnerOrder = [myPid, otherPid];
+
+    let matchBannerHtml = '';
+    if (areBothRevealed) {
+      const diff = Math.abs(r1 - r2);
+      const matchTitle = diff === 0
+        ? 'Идеальное совпадение!'
+        : diff === 1
+          ? 'Почти на одной волне'
+          : 'Разные вкусы 😄';
+      const matchSub = `${partners.partner1.name} ★ ${r1} · ${partners.partner2.name} ★ ${r2}`;
+      matchBannerHtml = `
+        <div class="match-banner">
+          <div>
+            <strong>${matchTitle}</strong>
+            <span>${matchSub}</span>
+          </div>
+          <span class="status-pill loved">★ ${Number.isInteger(avgVal) ? avgVal : avgVal.toFixed(1)}</span>
+        </div>
+      `;
+    }
 
     const reviewsHtml = partnerOrder.map((pid) => {
       const p = partners[pid];
       const avatarClass = pid === 'partner1' ? 'avatar-p1' : 'avatar-p2';
       const rev = place.reviews?.[pid] || { rating: 0, note: '' };
-      const isMe = pid === state.currentPartner;
+      const isMe = pid === myPid;
 
       if (isMe) {
         const starsHtml = [1, 2, 3, 4, 5].map((s) =>
           `<button type="button" class="${s <= (rev.rating || 0) ? 'filled' : ''}" data-my-star="${s}" aria-label="${s}">★</button>`
         ).join('');
+        const saveLabel = isWishlist
+          ? 'Сохранить заметку'
+          : (isPartnerReviewHidden ? 'Сохранить и раскрыть!' : 'Сохранить отзыв');
         return `
           <div class="review-card is-me">
             <div class="review-card-head">
@@ -500,10 +798,29 @@
               <span class="small muted">${isWishlist ? 'планы и идеи' : (rev.rating ? `${rev.rating} из 5` : 'оцени место')}</span>
             </div>
             ${isWishlist ? '' : `<div class="star-picker" id="myReviewStars">${starsHtml}</div>`}
-            <textarea id="myReviewNote" rows="2" maxlength="300" placeholder="${isWishlist ? 'Что хотим здесь попробовать или когда сходим…' : 'Твоя заметка об этом месте…'}">${escapeHtml(rev.note || '')}</textarea>
+            <textarea id="myReviewNote" rows="2" maxlength="300" placeholder="${isWishlist ? 'Что хотим здесь попробовать или когда сходим…' : 'Что запомнилось больше всего?'}">${escapeHtml(rev.note || '')}</textarea>
             <div style="display:flex;justify-content:flex-end;margin-top:8px;">
-              <button type="button" class="btn btn-primary btn-sm" id="saveMyReviewBtn">${isWishlist ? 'Сохранить заметку' : 'Сохранить отзыв'}</button>
+              <button type="button" class="btn btn-primary btn-sm" id="saveMyReviewBtn">${saveLabel}</button>
             </div>
+          </div>
+        `;
+      }
+
+      // Скрытый блок партнёра (слепой тест до твоей оценки!)
+      if (isPartnerReviewHidden) {
+        return `
+          <div class="secret-review-card">
+            <div class="secret-lock-row">
+              <div class="secret-lock-icon">🔒</div>
+              <div>
+                <div class="review-author">
+                  <span class="avatar-dot ${avatarClass}">${escapeHtml(p.initial)}</span>
+                  <span>${escapeHtml(p.name)} уже оценил(а) это место!</span>
+                </div>
+                <div class="small muted" style="margin-top:2px;">Поставь свою оценку выше — и впечатления раскроются одновременно ✨</div>
+              </div>
+            </div>
+            <div class="secret-blur-preview">★★★★★ · Очень понравилось, обязательно вернёмся сюда вместе!</div>
           </div>
         `;
       }
@@ -585,6 +902,26 @@
         }).join('')
       : `<div class="muted small" style="text-align:center;padding:4px 0;">Комментариев пока нет — напишите что-нибудь друг другу!</div>`;
 
+    // Фото-воспоминания к месту (до 3 фото)
+    const photos = Array.isArray(place.photos) ? place.photos : [];
+    const photosHtml = `
+      <div class="photos-strip">
+        ${photos.map((ph, idx) => `
+          <div class="photo-thumb" data-open-photo="${idx}">
+            <img src="${ph.dataUrl}" alt="${escapeHtml(place.name)}" loading="lazy" />
+            <button type="button" class="photo-del-btn" data-del-photo="${ph.id}" title="Удалить фото">✕</button>
+          </div>
+        `).join('')}
+        ${photos.length < 3 ? `
+          <label class="photo-add-tile" for="placePhotoInput">
+            <span style="font-size:20px;line-height:1;">＋</span>
+            <span>Фото</span>
+            <input type="file" id="placePhotoInput" accept="image/*" class="hidden" />
+          </label>
+        ` : ''}
+      </div>
+    `;
+
     el.placeSheetContent.innerHTML = `
       <div class="sheet-header">
         <div>
@@ -615,7 +952,14 @@
         <span>${isWishlist ? 'Заметки перед походом' : 'Оценки и заметки'}</span>
         <span>${isWishlist ? 'вишлист' : avgStr}</span>
       </div>
+      ${matchBannerHtml}
       <div class="reviews-stack">${reviewsHtml}</div>
+
+      <div class="section-label">
+        <span>Фото-воспоминания</span>
+        <span>${photos.length}/3</span>
+      </div>
+      ${photosHtml}
 
       <div class="section-label">
         <span>Комментарии</span>
@@ -641,6 +985,59 @@
     `;
 
     document.getElementById('closePlaceSheetBtn').addEventListener('click', closeAllSheets);
+
+    // Фото: добавление, просмотр, удаление
+    document.getElementById('placePhotoInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        showMiniToast('Сжимаем и сохраняем фото…');
+        const dataUrl = await compressImageFile(file, 760, 0.74);
+        const nextPhoto = {
+          id: 'ph-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          author: state.currentPartner,
+          dataUrl,
+          createdAt: new Date().toISOString(),
+        };
+        const updated = {
+          ...place,
+          photos: [...(Array.isArray(place.photos) ? place.photos : []), nextPhoto].slice(0, 3),
+        };
+        haptic('medium');
+        savePlaceOptimistic(updated, {
+          action: 'photo',
+          actorId: state.currentPartner,
+          placeName: updated.name,
+        });
+        notifyAction({ action: 'photo', place: updated });
+      } catch (err) {
+        showMiniToast('Не удалось загрузить фото');
+      }
+    });
+
+    document.querySelectorAll('[data-open-photo]').forEach((thumb) => {
+      thumb.addEventListener('click', (e) => {
+        if (e.target.closest('[data-del-photo]')) return;
+        const ph = photos[Number(thumb.dataset.openPhoto)];
+        if (ph) {
+          const author = getPartner(ph.author);
+          openPhotoLightbox(ph.dataUrl, `${place.name} · ${author.name}`);
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-del-photo]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const phId = btn.dataset.delPhoto;
+        const updated = {
+          ...place,
+          photos: (place.photos || []).filter((p) => p.id !== phId),
+        };
+        haptic('light');
+        savePlaceOptimistic(updated, { action: 'edit' });
+      });
+    });
 
     // Реакции
     document.querySelectorAll('#reactionsBar [data-react]').forEach((btn) => {
@@ -743,6 +1140,10 @@
 
     document.getElementById('saveMyReviewBtn').addEventListener('click', () => {
       const note = document.getElementById('myReviewNote').value.trim();
+      const prevMyRating = Number(place.reviews?.[state.currentPartner]?.rating || 0);
+      const otherPidNow = getOtherPartnerId(state.currentPartner);
+      const otherRatingNow = Number(place.reviews?.[otherPidNow]?.rating || 0);
+
       const updated = {
         ...place,
         reviews: {
@@ -751,12 +1152,29 @@
         },
       };
       haptic('medium');
+
+      let notifyType = 'review';
+      if (isVisited && draftRating > 0 && otherRatingNow === 0) {
+        // Оценил первым — отправляем тайное уведомление без спойлера!
+        notifyType = 'secret_review';
+      } else if (isVisited && draftRating > 0 && otherRatingNow > 0 && prevMyRating === 0) {
+        // Оценил вторым — оценки раскрываются одновременно!
+        notifyType = 'reveal_review';
+        showMiniToast('Оценки раскрыты!');
+      }
+
       savePlaceOptimistic(updated, {
-        action: 'review',
+        action: notifyType,
         actorId: state.currentPartner,
         placeName: updated.name,
       });
-      notifyAction({ action: 'review', place: updated, rating: draftRating, note });
+      notifyAction({
+        action: notifyType,
+        place: updated,
+        rating: draftRating,
+        otherRating: otherRatingNow,
+        note,
+      });
     });
 
     document.getElementById('editPlaceBtn').addEventListener('click', () => openFormForEdit(place));
@@ -906,15 +1324,21 @@
   function setViewMode(mode) {
     state.viewMode = mode;
     const isList = mode === 'list';
+    const isMemories = mode === 'memories';
     el.listView.classList.toggle('hidden', !isList);
+    el.memoriesView.classList.toggle('hidden', !isMemories);
     el.viewToggleBtn.classList.toggle('active', isList);
+    el.memoriesToggleBtn.classList.toggle('active', isMemories);
     el.viewToggleIcon.innerHTML = isList ? ICONS.map : ICONS.list;
-    if (isList) {
+    el.fabGroup.classList.toggle('hidden', isMemories);
+
+    if (isList || isMemories) {
       closeAllSheets();
       hideQuickAdd();
       stopPickerMode();
-      renderList(getFilteredPlaces());
     }
+    if (isList) renderList(getFilteredPlaces());
+    if (isMemories) renderMemories();
   }
 
   // ---- Поиск ----
@@ -1052,7 +1476,16 @@
 
     // Переключатель вида
     el.viewToggleBtn.addEventListener('click', () => {
-      setViewMode(state.viewMode === 'map' ? 'list' : 'map');
+      setViewMode(state.viewMode === 'list' ? 'map' : 'list');
+    });
+
+    el.memoriesToggleBtn.addEventListener('click', () => {
+      setViewMode(state.viewMode === 'memories' ? 'map' : 'memories');
+    });
+
+    el.photoLightboxClose.addEventListener('click', closePhotoLightbox);
+    el.photoLightbox.addEventListener('click', (e) => {
+      if (e.target === el.photoLightbox) closePhotoLightbox();
     });
 
     // Переключатель Женя / Викуля
@@ -1139,7 +1572,8 @@
     // Закрытие по Esc
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (state.pickerActive) stopPickerMode();
+        if (!el.photoLightbox.classList.contains('hidden')) closePhotoLightbox();
+        else if (state.pickerActive) stopPickerMode();
         else closeAllSheets();
       }
     });
@@ -1209,6 +1643,7 @@
         reviews,
         reactions: {},
         comments: [],
+        photos: [],
       };
 
       haptic('medium');

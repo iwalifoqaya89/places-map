@@ -37,23 +37,45 @@ window.MapAdapter = (() => {
       .replace(/"/g, '&quot;');
   }
 
-  function getAvgRating(place) {
-    const ratings = Object.values(place.reviews || {})
-      .map((r) => Number(r?.rating || 0))
-      .filter((v) => v > 0);
+  let currentPartnerId = 'partner1';
+  let lastPinClickAt = 0;
+
+  function setCurrentPartner(partnerId) {
+    currentPartnerId = partnerId || 'partner1';
+  }
+
+  function getPinBadge(place) {
+    const r1 = Number(place.reviews?.partner1?.rating || 0);
+    const r2 = Number(place.reviews?.partner2?.rating || 0);
+    const isVisited = place.status === 'loved' || place.status === 'disliked';
+    const myRating = currentPartnerId === 'partner1' ? r1 : r2;
+    const otherRating = currentPartnerId === 'partner1' ? r2 : r1;
+
+    // Если партнёр уже оценил, а текущий пользователь ещё нет — не спойлерим оценку!
+    if (isVisited && otherRating > 0 && myRating === 0) {
+      return { text: '?', hidden: true };
+    }
+
+    const ratings = [r1, r2].filter((v) => v > 0);
     if (!ratings.length) return null;
     const avg = ratings.reduce((a, b) => a + b, 0) / ratings.length;
-    return Number.isInteger(avg) ? String(avg) : avg.toFixed(1);
+    return {
+      text: '★' + (Number.isInteger(avg) ? String(avg) : avg.toFixed(1)),
+      hidden: false,
+    };
   }
 
   function pinSignature(place) {
-    return `${place.lat}|${place.lng}|${place.status}|${place.category}|${place.name}|${getAvgRating(place) || ''}`;
+    const badge = getPinBadge(place);
+    return `${place.lat}|${place.lng}|${place.status}|${place.category}|${place.name}|${badge ? badge.text + badge.hidden : ''}|${currentPartnerId}`;
   }
 
   function buildPinHtml(place, isSelected) {
     const svg = getCategorySvg(place.category);
-    const avg = getAvgRating(place);
-    const ratingHtml = avg ? `<span class="map-pin-rating">★${avg}</span>` : '';
+    const badge = getPinBadge(place);
+    const ratingHtml = badge
+      ? `<span class="map-pin-rating${badge.hidden ? ' is-secret' : ''}">${badge.hidden ? '🔒' : badge.text}</span>`
+      : '';
     const selClass = isSelected ? ' selected' : '';
     return `
       <div class="map-pin${selClass}" data-pin-id="${place.id}">
@@ -64,6 +86,13 @@ window.MapAdapter = (() => {
         <span class="map-pin-label">${escapeHtml(place.name)}</span>
       </div>
     `;
+  }
+
+  function triggerPlaceClick(placeId) {
+    const now = Date.now();
+    if (now - lastPinClickAt < 220) return;
+    lastPinClickAt = now;
+    if (onPlaceClickCb) onPlaceClickCb(placeId);
   }
 
   function getTileUrl() {
@@ -242,18 +271,54 @@ window.MapAdapter = (() => {
       const html = buildPinHtml(place, isSel);
 
       if (engine === 'yandex') {
-        const layout = window.ymaps.templateLayoutFactory.createClass(html);
+        const pid = place.id;
+        const layout = window.ymaps.templateLayoutFactory.createClass(html, {
+          build: function () {
+            layout.superclass.build.call(this);
+            const el = this.getParentElement();
+            if (!el) return;
+            let downX = 0;
+            let downY = 0;
+            this._onDown = (ev) => {
+              const p = ev.touches ? ev.touches[0] : ev;
+              downX = p.clientX;
+              downY = p.clientY;
+            };
+            this._onClick = (ev) => {
+              const p = ev.changedTouches ? ev.changedTouches[0] : ev;
+              const dist = Math.hypot((p?.clientX ?? downX) - downX, (p?.clientY ?? downY) - downY);
+              if (dist > 12) return;
+              ev.stopPropagation();
+              triggerPlaceClick(pid);
+            };
+            el.addEventListener('pointerdown', this._onDown, { passive: true });
+            el.addEventListener('click', this._onClick);
+          },
+          clear: function () {
+            const el = this.getParentElement();
+            if (el && this._onClick) {
+              el.removeEventListener('pointerdown', this._onDown);
+              el.removeEventListener('click', this._onClick);
+            }
+            layout.superclass.clear.call(this);
+          },
+        });
         const placemark = new window.ymaps.Placemark(
           [place.lat, place.lng],
           { hintContent: place.name },
           {
             iconLayout: layout,
-            iconShape: { type: 'Rectangle', coordinates: [[-22, -46], [22, 4]] },
+            iconShape: {
+              type: 'Circle',
+              coordinates: [0, -24],
+              radius: 28,
+            },
+            zIndex: isSel ? 900 : 500,
           }
         );
         placemark.events.add('click', (e) => {
           e.stopPropagation();
-          if (onPlaceClickCb) onPlaceClickCb(place.id);
+          triggerPlaceClick(pid);
         });
         map.geoObjects.add(placemark);
         markerMap.set(place.id, { marker: placemark, signature: sig });
@@ -270,7 +335,7 @@ window.MapAdapter = (() => {
         }).addTo(map);
         marker.on('click', (e) => {
           window.L.DomEvent.stopPropagation(e);
-          if (onPlaceClickCb) onPlaceClickCb(place.id);
+          triggerPlaceClick(place.id);
         });
         markerMap.set(place.id, { marker, signature: sig });
       }
@@ -655,6 +720,7 @@ window.MapAdapter = (() => {
     init,
     renderPlaces,
     setSelected,
+    setCurrentPartner,
     setDarkTheme,
     flyTo,
     getCenter,

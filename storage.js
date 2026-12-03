@@ -139,6 +139,7 @@ window.PlacesStorage = (() => {
       reviews: row.reviews || {},
       reactions: row.reactions || {},
       comments: Array.isArray(row.comments) ? row.comments : [],
+      photos: Array.isArray(row.photos) ? row.photos : [],
     };
   }
 
@@ -214,6 +215,7 @@ window.PlacesStorage = (() => {
         reviews: place.reviews || {},
         reactions: place.reactions || {},
         comments: Array.isArray(place.comments) ? place.comments : [],
+        photos: Array.isArray(place.photos) ? place.photos : [],
       };
       const { error } = await sb.from('places').upsert(payload);
       if (error) throw error;
@@ -256,6 +258,7 @@ window.PlacesStorage = (() => {
         reviews: p.reviews || {},
         reactions: p.reactions || {},
         comments: p.comments || [],
+        photos: p.photos || [],
       }));
       await sb.from('places').upsert(rows);
       return await getAll();
