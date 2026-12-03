@@ -67,6 +67,10 @@
     selectedPodiumCat: null,
     activeDuel: null,
     activityFeed: [],
+    partnerAvatars: {},
+    avatarMode: 'photo', // 'photo' | 'initial'
+    listSort: 'newest', // 'newest' | 'rating' | 'nearby'
+    userCoords: null,
   };
 
   const el = {
@@ -85,6 +89,7 @@
     listView: document.getElementById('listView'),
     listTitle: document.getElementById('listTitle'),
     listSubtitle: document.getElementById('listSubtitle'),
+    listSortStrip: document.getElementById('listSortStrip'),
     placesList: document.getElementById('placesList'),
     memoriesView: document.getElementById('memoriesView'),
     memoriesContent: document.getElementById('memoriesContent'),
@@ -146,7 +151,10 @@
     saveYandexSearchKeyBtn: document.getElementById('saveYandexSearchKeyBtn'),
     settingsName1: document.getElementById('settingsName1'),
     settingsName2: document.getElementById('settingsName2'),
+    avatarModeGroup: document.getElementById('avatarModeGroup'),
+    myAvatarFileInput: document.getElementById('myAvatarFileInput'),
     saveNamesBtn: document.getElementById('saveNamesBtn'),
+    confettiCanvas: document.getElementById('confettiCanvas'),
     settingsSyncInfo: document.getElementById('settingsSyncInfo'),
     openSecondTabHintBtn: document.getElementById('openSecondTabHintBtn'),
     resetDemoBtn: document.getElementById('resetDemoBtn'),
@@ -159,9 +167,29 @@
     const n1 = prefs.name1 || base.partner1.name;
     const n2 = prefs.name2 || base.partner2.name;
     return {
-      partner1: { ...base.partner1, name: n1, initial: n1.trim().charAt(0).toUpperCase() || 'Ж' },
-      partner2: { ...base.partner2, name: n2, initial: n2.trim().charAt(0).toUpperCase() || 'В' },
+      partner1: {
+        ...base.partner1,
+        name: n1,
+        initial: n1.trim().charAt(0).toUpperCase() || 'Ж',
+        photoUrl: state.partnerAvatars?.partner1 || '',
+      },
+      partner2: {
+        ...base.partner2,
+        name: n2,
+        initial: n2.trim().charAt(0).toUpperCase() || 'В',
+        photoUrl: state.partnerAvatars?.partner2 || '',
+      },
     };
+  }
+
+  function renderAvatarHtml(pid, { title = '' } = {}) {
+    const p = getPartner(pid);
+    const cls = pid === 'partner1' ? 'avatar-p1' : 'avatar-p2';
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    const imgHtml = (state.avatarMode === 'photo' && p.photoUrl)
+      ? `<img src="${escapeHtml(p.photoUrl)}" alt="${escapeHtml(p.name)}" onerror="this.remove()" />`
+      : '';
+    return `<span class="avatar-dot ${cls}"${titleAttr}>${escapeHtml(p.initial)}${imgHtml}</span>`;
   }
 
   function getPartner(id) {
@@ -235,6 +263,200 @@
     } catch (_) {}
   }
 
+  function hapticNotify(kind = 'success') {
+    try {
+      window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred(kind);
+    } catch (_) {}
+  }
+
+  function hapticSelect() {
+    try {
+      window.Telegram?.WebApp?.HapticFeedback?.selectionChanged();
+    } catch (_) {}
+  }
+
+  // ---- Тёплое конфетти (лёгкий canvas без библиотек) ----
+  let confettiRaf = null;
+  function launchWarmConfetti() {
+    const canvas = el.confettiCanvas;
+    if (!canvas) return;
+    if (confettiRaf) cancelAnimationFrame(confettiRaf);
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.classList.remove('hidden');
+
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const colors = ['#d97654', '#e57a8f', '#f0ae54', '#fff5e4', '#648f82', '#e89d6b'];
+    const particles = Array.from({ length: 68 }, () => {
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.45;
+      const speed = 6 + Math.random() * 10;
+      return {
+        x: w * (0.3 + Math.random() * 0.4),
+        y: h * 0.42 + (Math.random() - 0.5) * 50,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 2.5,
+        size: 5 + Math.random() * 5,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.22,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        shape: Math.random() > 0.45 ? 'rect' : 'circle',
+        alpha: 1,
+      };
+    });
+
+    const startTime = performance.now();
+    const duration = 1750;
+
+    function frame(now) {
+      const elapsed = now - startTime;
+      ctx.clearRect(0, 0, w, h);
+
+      let alive = false;
+      for (const p of particles) {
+        p.vy += 0.24;
+        p.vx *= 0.988;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        if (elapsed > duration * 0.55) {
+          p.alpha = Math.max(0, 1 - (elapsed - duration * 0.55) / (duration * 0.45));
+        }
+        if (p.alpha > 0.02 && p.y < h + 30) {
+          alive = true;
+          ctx.save();
+          ctx.globalAlpha = p.alpha;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          if (p.shape === 'rect') {
+            ctx.fillRect(-p.size / 2, -p.size * 0.35, p.size, p.size * 0.7);
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, p.size * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      if (alive && elapsed < duration + 150) {
+        confettiRaf = requestAnimationFrame(frame);
+      } else {
+        ctx.clearRect(0, 0, w, h);
+        canvas.classList.add('hidden');
+        confettiRaf = null;
+      }
+    }
+
+    confettiRaf = requestAnimationFrame(frame);
+  }
+
+  // ---- Расстояние между координатами (гаверсинус) ----
+  function distanceMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const toRad = (v) => (v * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function formatDistance(meters) {
+    if (!Number.isFinite(meters)) return '';
+    if (meters < 1000) return `${Math.round(meters / 10) * 10} м`;
+    return `${(meters / 1000).toFixed(1)} км`;
+  }
+
+  // ---- Нативный свайп вниз для закрытия нижних шторок на мобильном ----
+  function setupSheetSwipe(sheetEl) {
+    if (!sheetEl) return;
+    let tracking = false;
+    let startY = 0;
+    let startTime = 0;
+    let currentY = 0;
+
+    sheetEl.addEventListener('touchstart', (e) => {
+      if (window.innerWidth >= 780) return;
+      if (e.touches.length !== 1) return;
+      const content = sheetEl.querySelector('.sheet-content');
+      const onHandle = Boolean(e.target.closest('.sheet-handle, .sheet-header'));
+      const atTop = !content || content.scrollTop <= 2;
+      if (!onHandle && !atTop) return;
+
+      tracking = true;
+      startY = e.touches[0].clientY;
+      startTime = performance.now();
+      currentY = 0;
+    }, { passive: true });
+
+    sheetEl.addEventListener('touchmove', (e) => {
+      if (!tracking) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy <= 0) {
+        if (currentY > 0) {
+          currentY = 0;
+          sheetEl.style.transform = 'translateX(-50%)';
+        }
+        return;
+      }
+      // Если начали на контенте и он успел проскроллиться — отпускаем
+      const content = sheetEl.querySelector('.sheet-content');
+      if (!e.target.closest('.sheet-handle, .sheet-header') && content && content.scrollTop > 2) {
+        tracking = false;
+        return;
+      }
+      currentY = dy;
+      sheetEl.classList.add('dragging');
+      sheetEl.style.transform = `translate(-50%, ${dy}px)`;
+      const fade = Math.max(0.15, 1 - dy / 340);
+      el.sheetBackdrop.style.opacity = String(fade);
+    }, { passive: true });
+
+    const finishSwipe = () => {
+      if (!tracking) return;
+      tracking = false;
+      sheetEl.classList.remove('dragging');
+      if (currentY <= 0) {
+        sheetEl.style.transform = '';
+        el.sheetBackdrop.style.opacity = '';
+        return;
+      }
+      const elapsed = Math.max(1, performance.now() - startTime);
+      const velocity = currentY / elapsed;
+
+      sheetEl.classList.add('snapping');
+      if (currentY > 95 || velocity > 0.55) {
+        sheetEl.style.transform = 'translate(-50%, 105%)';
+        el.sheetBackdrop.style.opacity = '0';
+        haptic('light');
+        setTimeout(() => {
+          sheetEl.classList.remove('snapping');
+          sheetEl.style.transform = '';
+          el.sheetBackdrop.style.opacity = '';
+          closeAllSheets();
+        }, 210);
+      } else {
+        sheetEl.style.transform = 'translateX(-50%)';
+        el.sheetBackdrop.style.opacity = '';
+        setTimeout(() => {
+          sheetEl.classList.remove('snapping');
+          sheetEl.style.transform = '';
+        }, 230);
+      }
+    };
+
+    sheetEl.addEventListener('touchend', finishSwipe, { passive: true });
+    sheetEl.addEventListener('touchcancel', finishSwipe, { passive: true });
+  }
+
   function showMiniToast(msg) {
     el.miniToast.textContent = msg;
     el.miniToast.classList.remove('hidden');
@@ -271,6 +493,11 @@
       state.currentPartner = 'partner2';
       el.partnerSwitcher.classList.add('hidden');
     }
+
+    // Сохраняем настоящую аватарку пользователя из Telegram, если она передана
+    if (tgUser.photo_url) {
+      state._tgPhotoUrl = tgUser.photo_url;
+    }
   }
 
   // ---- Фильтрация и рендер ----
@@ -297,7 +524,13 @@
     el.partnerSwitcher.querySelectorAll('.partner-pill').forEach((btn) => {
       const pid = btn.dataset.partner;
       const p = pid === 'partner1' ? partner1 : partner2;
-      btn.querySelector('.avatar-dot').textContent = p.initial;
+      const dot = btn.querySelector('.avatar-dot');
+      if (dot) {
+        const imgHtml = (state.avatarMode === 'photo' && p.photoUrl)
+          ? `<img src="${escapeHtml(p.photoUrl)}" alt="${escapeHtml(p.name)}" onerror="this.remove()" />`
+          : '';
+        dot.innerHTML = `${escapeHtml(p.initial)}${imgHtml}`;
+      }
       btn.querySelector('.partner-name').textContent = p.name;
       btn.classList.toggle('active', state.currentPartner === pid);
     });
@@ -349,7 +582,30 @@
     }
 
     const { partner1, partner2 } = getPartners();
-    el.placesList.innerHTML = places.map((p) => {
+
+    // Применяем выбранную сортировку в списке
+    const sorted = [...places];
+    if (state.listSort === 'rating') {
+      const visibleAvg = (p) => {
+        const r1 = Number(p.reviews?.partner1?.rating || 0);
+        const r2 = Number(p.reviews?.partner2?.rating || 0);
+        const isVis = p.status === 'loved' || p.status === 'disliked';
+        const myR = state.currentPartner === 'partner1' ? r1 : r2;
+        const otherR = state.currentPartner === 'partner1' ? r2 : r1;
+        // Не спойлерим скрытую оценку при сортировке
+        if (isVis && otherR > 0 && myR === 0) return 0;
+        const vals = [r1, r2].filter((v) => v > 0);
+        return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      };
+      sorted.sort((a, b) => visibleAvg(b) - visibleAvg(a));
+    } else if (state.listSort === 'nearby' && state.userCoords) {
+      const [uLat, uLng] = state.userCoords;
+      sorted.sort((a, b) => distanceMeters(uLat, uLng, a.lat, a.lng) - distanceMeters(uLat, uLng, b.lat, b.lng));
+    } else {
+      sorted.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    }
+
+    el.placesList.innerHTML = sorted.map((p) => {
       const st = STATUS_META[p.status] || STATUS_META.wishlist;
       const r1 = Number(p.reviews?.partner1?.rating || 0);
       const r2 = Number(p.reviews?.partner2?.rating || 0);
@@ -357,6 +613,9 @@
       const hideP1 = isVisited && state.currentPartner === 'partner2' && r1 > 0 && r2 === 0;
       const hideP2 = isVisited && state.currentPartner === 'partner1' && r2 > 0 && r1 === 0;
       const svg = window.MapAdapter.getCategorySvg(p.category);
+      const distStr = state.userCoords
+        ? formatDistance(distanceMeters(state.userCoords[0], state.userCoords[1], p.lat, p.lng))
+        : '';
 
       return `
         <article class="place-card-item" data-open-place="${p.id}">
@@ -364,7 +623,9 @@
             <div class="place-card-title-wrap">
               <div class="cat-icon-box status-${p.status}">${svg}</div>
               <div>
-                <div class="place-card-title">${escapeHtml(p.name)}</div>
+                <div class="place-card-title">
+                  ${escapeHtml(p.name)}${distStr ? `<span class="distance-badge">${distStr}</span>` : ''}
+                </div>
                 ${p.address ? `<div class="place-card-meta">${escapeHtml(p.address)}</div>` : ''}
               </div>
             </div>
@@ -372,11 +633,11 @@
           </div>
           <div class="place-card-ratings">
             <span class="rating-chip">
-              <span class="avatar-dot avatar-p1">${escapeHtml(partner1.initial)}</span>
+              ${renderAvatarHtml('partner1')}
               <span>${escapeHtml(partner1.name)}: ${hideP1 ? '<span class="muted">🔒 скрыто</span>' : (r1 ? `<span class="star-accent">★ ${r1}</span>` : '<span class="muted">—</span>')}</span>
             </span>
             <span class="rating-chip">
-              <span class="avatar-dot avatar-p2">${escapeHtml(partner2.initial)}</span>
+              ${renderAvatarHtml('partner2')}
               <span>${escapeHtml(partner2.name)}: ${hideP2 ? '<span class="muted">🔒 скрыто</span>' : (r2 ? `<span class="star-accent">★ ${r2}</span>` : '<span class="muted">—</span>')}</span>
             </span>
           </div>
@@ -559,7 +820,7 @@
 
       return `
         <div class="activity-item ${isUnread ? 'is-unread' : ''}" data-act-place="${escapeHtml(it.placeId || '')}" data-act-type="${escapeHtml(it.action || '')}">
-          <span class="avatar-dot ${avClass}">${escapeHtml(actor.initial)}</span>
+          ${renderAvatarHtml(it.actorId)}
           <div class="activity-body">
             <div class="activity-text">${line}</div>
             ${sub ? `<div class="activity-detail">${escapeHtml(sub)}</div>` : ''}
@@ -851,7 +1112,8 @@
     state.tournaments = nextTournaments;
     state.selectedPodiumCat = d.cat;
 
-    haptic('medium');
+    hapticNotify('success');
+    launchWarmConfetti();
     window.PlacesStorage.setCoupleState('tournaments', nextTournaments).catch((err) => {
       console.error('Ошибка сохранения турнира:', err);
     });
@@ -954,8 +1216,8 @@
                 <div class="podium-sub">${row.place.address ? escapeHtml(row.place.address) : CATEGORY_META[activeCat]}</div>
               </div>
               <div class="podium-badges">
-                ${row.p1Top ? `<span class="avatar-dot avatar-p1" title="Топ-1: ${escapeHtml(partners.partner1.name)}">${escapeHtml(partners.partner1.initial)}</span>` : ''}
-                ${row.p2Top ? `<span class="avatar-dot avatar-p2" title="Топ-1: ${escapeHtml(partners.partner2.name)}">${escapeHtml(partners.partner2.initial)}</span>` : ''}
+                ${row.p1Top ? renderAvatarHtml('partner1', { title: `Топ-1: ${partners.partner1.name}` }) : ''}
+                ${row.p2Top ? renderAvatarHtml('partner2', { title: `Топ-1: ${partners.partner2.name}` }) : ''}
               </div>
             </div>
           `).join('')}
@@ -1070,8 +1332,8 @@
           <div class="muted small" style="margin-top:4px;">Открыто ачивок: ${unlockedCount} из ${achievements.length}</div>
         </div>
         <div class="memories-pair-avatars">
-          <span class="avatar-dot avatar-p1">${escapeHtml(partners.partner1.initial)}</span>
-          <span class="avatar-dot avatar-p2">${escapeHtml(partners.partner2.initial)}</span>
+          ${renderAvatarHtml('partner1')}
+          ${renderAvatarHtml('partner2')}
         </div>
       </div>
 
@@ -1330,7 +1592,7 @@
           <div class="review-card is-me">
             <div class="review-card-head">
               <div class="review-author">
-                <span class="avatar-dot ${avatarClass}">${escapeHtml(p.initial)}</span>
+                ${renderAvatarHtml(pid)}
                 <span>${escapeHtml(p.name)}</span>
                 <span class="me-badge">ты</span>
               </div>
@@ -1354,7 +1616,7 @@
               <div class="secret-lock-icon">🔒</div>
               <div>
                 <div class="review-author">
-                  <span class="avatar-dot ${avatarClass}">${escapeHtml(p.initial)}</span>
+                  ${renderAvatarHtml(pid)}
                   <span>${escapeHtml(p.name)} уже оценил(а) это место!</span>
                 </div>
                 <div class="small muted" style="margin-top:2px;">Поставь свою оценку выше — и впечатления раскроются одновременно ✨</div>
@@ -1383,7 +1645,7 @@
         <div class="review-card">
           <div class="review-card-head">
             <div class="review-author">
-              <span class="avatar-dot ${avatarClass}">${escapeHtml(p.initial)}</span>
+              ${renderAvatarHtml(pid)}
               <span>${escapeHtml(p.name)}</span>
             </div>
             ${readonlyStars}
@@ -1417,7 +1679,7 @@
       const isBoth = hasP1 && hasP2;
       const cls = isBoth ? 'matched-both' : (isMine ? 'active-mine' : '');
       const avatars = (hasP1 || hasP2)
-        ? `<span class="reaction-avatars">${hasP1 ? `<span class="avatar-dot avatar-p1">${escapeHtml(partners.partner1.initial)}</span>` : ''}${hasP2 ? `<span class="avatar-dot avatar-p2">${escapeHtml(partners.partner2.initial)}</span>` : ''}</span>`
+        ? `<span class="reaction-avatars">${hasP1 ? renderAvatarHtml('partner1') : ''}${hasP2 ? renderAvatarHtml('partner2') : ''}</span>`
         : '';
       return `
         <button type="button" class="reaction-pill ${cls}" data-react="${opt.key}">
@@ -1437,7 +1699,7 @@
           const isMe = c.author === state.currentPartner;
           return `
             <div class="comment-item">
-              <span class="avatar-dot ${avClass}">${escapeHtml(author.initial)}</span>
+              ${renderAvatarHtml(c.author)}
               <div class="comment-bubble ${isMe ? 'is-me' : ''}">
                 <div class="comment-head">
                   <span class="comment-author">${escapeHtml(author.name)}</span>
@@ -1465,7 +1727,7 @@
               const isMe = item.author === state.currentPartner;
               return `
                 <span class="cheat-tag">
-                  <span class="avatar-dot ${avClass}" title="${escapeHtml(author.name)}">${escapeHtml(author.initial)}</span>
+                  ${renderAvatarHtml(item.author, { title: author.name })}
                   <span>${escapeHtml(item.text)}</span>
                   ${isMe ? `<button type="button" class="cheat-tag-del" data-del-fav="${item.id}" title="Убрать">✕</button>` : ''}
                 </span>
@@ -1723,7 +1985,8 @@
     });
 
     document.getElementById('markVisitedBtn')?.addEventListener('click', () => {
-      haptic('medium');
+      hapticNotify('success');
+      launchWarmConfetti();
       const updated = { ...place, status: 'loved' };
       savePlaceOptimistic(updated, {
         action: 'status',
@@ -1805,6 +2068,8 @@
         notifyType = 'secret_review';
       } else if (isVisited && finalRating > 0 && otherRatingNow > 0 && prevMyRating === 0) {
         notifyType = 'reveal_review';
+        hapticNotify('success');
+        launchWarmConfetti();
         showMiniToast('Оценки раскрыты!');
       }
 
@@ -1960,6 +2225,9 @@
     el.settingsYandexSearchKey.value = getActiveYandexSuggestKey();
     el.settingsName1.value = partners.partner1.name;
     el.settingsName2.value = partners.partner2.name;
+    el.avatarModeGroup.querySelectorAll('[data-avmode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.avmode === state.avatarMode);
+    });
     el.settingsSyncInfo.textContent =
       window.PlacesStorage.getMode() === 'supabase'
         ? 'Подключён Supabase Realtime — все изменения мгновенно синхронизируются между вашими телефонами.'
@@ -2144,6 +2412,66 @@
       hideSearchResults();
     });
 
+    // Сортировка в Списке
+    el.listSortStrip.querySelectorAll('[data-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSort = btn.dataset.sort;
+        hapticSelect();
+        if (nextSort === 'nearby' && !state.userCoords) {
+          if (!navigator.geolocation) {
+            showMiniToast('Геолокация недоступна в этом браузере');
+            return;
+          }
+          showMiniToast('Определяем расстояние…');
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              state.userCoords = [pos.coords.latitude, pos.coords.longitude];
+              state.listSort = 'nearby';
+              el.listSortStrip.querySelectorAll('[data-sort]').forEach((b) => b.classList.toggle('active', b.dataset.sort === 'nearby'));
+              renderList(getFilteredPlaces());
+            },
+            () => showMiniToast('Разреши доступ к геолокации, чтобы сортировать рядом')
+          );
+          return;
+        }
+        state.listSort = nextSort;
+        el.listSortStrip.querySelectorAll('[data-sort]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderList(getFilteredPlaces());
+      });
+    });
+
+    // Свайп вниз для всех нижних шторок
+    [el.placeSheet, el.activitySheet, el.formSheet, el.settingsSheet].forEach(setupSheetSwipe);
+
+    // Режим аватарок и загрузка своего фото
+    el.avatarModeGroup.querySelectorAll('[data-avmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.avatarMode = btn.dataset.avmode;
+        window.PlacesStorage.savePrefs({ avatarMode: state.avatarMode });
+        el.avatarModeGroup.querySelectorAll('[data-avmode]').forEach((b) => b.classList.toggle('active', b === btn));
+        hapticSelect();
+        renderAll();
+      });
+    });
+
+    el.myAvatarFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFile(file, 160, 0.8);
+        const nextAvatars = { ...(state.partnerAvatars || {}), [state.currentPartner]: dataUrl };
+        state.partnerAvatars = nextAvatars;
+        state.avatarMode = 'photo';
+        window.PlacesStorage.savePrefs({ avatarMode: 'photo' });
+        await window.PlacesStorage.setCoupleState('partner_avatars', nextAvatars);
+        hapticNotify('success');
+        renderAll();
+        showMiniToast('Аватарка обновлена!');
+      } catch (_) {
+        showMiniToast('Не удалось загрузить фото');
+      }
+    });
+
     // Нижний Tab Bar
     el.bottomTabBar.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2232,7 +2560,10 @@
     el.locateBtn.addEventListener('click', () => {
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
-          (pos) => window.MapAdapter.flyTo(pos.coords.latitude, pos.coords.longitude, 15),
+          (pos) => {
+            state.userCoords = [pos.coords.latitude, pos.coords.longitude];
+            window.MapAdapter.flyTo(pos.coords.latitude, pos.coords.longitude, 15);
+          },
           () => window.MapAdapter.flyTo(...window.APP_CONFIG.defaultCenter, window.APP_CONFIG.defaultZoom)
         );
       } else {
@@ -2405,6 +2736,7 @@
     initTelegram();
 
     const prefs = window.PlacesStorage.loadPrefs();
+    state.avatarMode = prefs.avatarMode || 'photo';
     applyTheme(prefs.theme || 'auto', false);
 
     const { mode } = await window.PlacesStorage.init();
@@ -2414,6 +2746,16 @@
     state.tournaments = (await window.PlacesStorage.getCoupleState('tournaments')) || {};
     const savedFeed = await window.PlacesStorage.getCoupleState('activity_feed');
     state.activityFeed = Array.isArray(savedFeed?.items) ? savedFeed.items : [];
+    state.partnerAvatars = (await window.PlacesStorage.getCoupleState('partner_avatars')) || {};
+
+    // Если открыли в Telegram и у пользователя есть photo_url (и ещё нет кастомной загруженной аватарки) — синхронизируем
+    if (state._tgPhotoUrl && !String(state.partnerAvatars[state.currentPartner] || '').startsWith('data:')) {
+      if (state.partnerAvatars[state.currentPartner] !== state._tgPhotoUrl) {
+        state.partnerAvatars = { ...state.partnerAvatars, [state.currentPartner]: state._tgPhotoUrl };
+        window.PlacesStorage.setCoupleState('partner_avatars', state.partnerAvatars).catch(() => {});
+      }
+    }
+
     updateActivityBadge();
 
     window.PlacesStorage.onCoupleStateChange((key, value) => {
@@ -2426,6 +2768,9 @@
         if (!el.activitySheet.classList.contains('hidden')) {
           renderActivityFeed();
         }
+      } else if (key === 'partner_avatars') {
+        state.partnerAvatars = value || {};
+        renderAll();
       }
     });
 

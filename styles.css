@@ -417,6 +417,7 @@ html, body {
 }
 
 .avatar-dot {
+  position: relative;
   width: 24px;
   height: 24px;
   border-radius: 50%;
@@ -427,6 +428,16 @@ html, body {
   font-weight: 700;
   color: #fffcf8;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.avatar-dot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .avatar-p1 { background: var(--p1-grad); }
@@ -2456,6 +2467,68 @@ textarea:focus {
   justify-content: space-between;
   align-items: center;
   font-size: 12.5px;
+}
+
+/* Сортировка в Списке */
+.sort-strip {
+  display: flex;
+  gap: 6px;
+  margin: 0 2px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sort-strip::-webkit-scrollbar { display: none; }
+
+.sort-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--hint);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 13px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: all 0.16s var(--ease);
+}
+
+.sort-pill.active {
+  background: var(--text);
+  color: var(--bg);
+  border-color: transparent;
+}
+
+.distance-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--primary);
+  background: rgba(200, 93, 65, 0.11);
+  padding: 2px 8px;
+  border-radius: 99px;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+/* Тёплое конфетти */
+.confetti-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 300;
+}
+
+/* Плавность возврата шторки после свайпа */
+.sheet-panel.dragging {
+  animation: none !important;
+  transition: none !important;
+}
+
+.sheet-panel.snapping {
+  transition: transform 0.24s var(--ease), opacity 0.2s ease !important;
 }
 
 .route-actions {

@@ -144,6 +144,11 @@
           </div>
           <span id="listSubtitle" class="muted">0 мест</span>
         </div>
+        <div class="sort-strip" id="listSortStrip">
+          <button type="button" class="sort-pill active" data-sort="newest">Новые</button>
+          <button type="button" class="sort-pill" data-sort="rating">По рейтингу ★</button>
+          <button type="button" class="sort-pill" data-sort="nearby">Рядом со мной</button>
+        </div>
         <div id="placesList" class="places-list"></div>
       </div>
     </section>
@@ -408,7 +413,7 @@
           </div>
 
           <div class="settings-card">
-            <h3>Имена пары</h3>
+            <h3>Имена и аватарки</h3>
             <div class="two-cols">
               <label class="field">
                 <span>Партнёр 1</span>
@@ -419,7 +424,17 @@
                 <input id="settingsName2" type="text" maxlength="24" />
               </label>
             </div>
-            <button id="saveNamesBtn" class="btn btn-secondary btn-sm" type="button">Сохранить имена</button>
+            <div class="segmented" id="avatarModeGroup" style="grid-template-columns:1fr 1fr;">
+              <button type="button" class="seg-btn active" data-avmode="photo">Фото из ТГ</button>
+              <button type="button" class="seg-btn" data-avmode="initial">Инициалы</button>
+            </div>
+            <div class="settings-actions">
+              <button id="saveNamesBtn" class="btn btn-secondary btn-sm" type="button">Сохранить имена</button>
+              <label class="btn btn-ghost btn-sm" for="myAvatarFileInput" style="cursor:pointer;">
+                Загрузить своё фото
+                <input type="file" id="myAvatarFileInput" accept="image/*" class="hidden" />
+              </label>
+            </div>
           </div>
 
           <div class="settings-card">
@@ -437,6 +452,8 @@
         </div>
       </div>
     </aside>
+    <!-- Конфетти для тёплых моментов -->
+    <canvas id="confettiCanvas" class="confetti-canvas hidden" aria-hidden="true"></canvas>
   </div>
 
   <script src="config.js"></script>
