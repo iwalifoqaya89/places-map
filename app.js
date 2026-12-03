@@ -2258,8 +2258,8 @@
     return state.places.find((p) => {
       const pNorm = (p.name || '').toLowerCase().replace(/[«»"']/g, '').trim();
       const sameName = norm && pNorm && (pNorm === norm || (norm.length >= 4 && (pNorm.includes(norm) || norm.includes(pNorm))));
-      const dist = haversineKm(lat, lng, p.lat, p.lng);
-      return sameName && dist < 0.15;
+      const dist = distanceMeters(lat, lng, p.lat, p.lng);
+      return sameName && dist < 150;
     }) || null;
   }
 
