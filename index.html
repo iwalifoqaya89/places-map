@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Наши места — карта для Жени и Викули</title>
+
+  <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin />
+  <link rel="preconnect" href="https://unpkg.com" crossorigin />
+
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- Leaflet (быстрая векторно-чистая превью-карта до подключения ключа Яндекс Карт) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Supabase JS (подключается автоматически при указании ключей в config.js) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Карта на весь экран -->
+    <div id="map" class="map-canvas"></div>
+
+    <!-- Прицел в центре экрана для режима выбора точки -->
+    <div id="pickerOverlay" class="picker-overlay hidden" aria-hidden="true">
+      <div class="picker-pin">
+        <div class="picker-pin-head">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </div>
+        <div class="picker-pin-stem"></div>
+        <div class="picker-pin-shadow"></div>
+      </div>
+      <div class="picker-banner glass">
+        <div class="picker-banner-text">
+          <strong>Наведи метку на место</strong>
+          <span id="pickerAddress">Определяем адрес…</span>
+        </div>
+        <div class="picker-banner-actions">
+          <button id="pickerCancelBtn" class="btn btn-ghost btn-sm" type="button">Отмена</button>
+          <button id="pickerConfirmBtn" class="btn btn-primary btn-sm" type="button">Выбрать</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Верхний плавающий интерфейс -->
+    <header class="top-shell">
+      <div class="top-left-panel">
+        <!-- Поиск + быстрые кнопки -->
+        <div class="search-row">
+          <div class="search-box glass">
+            <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7.5"/>
+              <path d="m20 20-3.8-3.8"/>
+            </svg>
+            <input
+              id="searchInput"
+              type="search"
+              placeholder="Найти место или адрес…"
+              autocomplete="off"
+            />
+            <button id="searchClearBtn" class="icon-clear hidden" type="button" aria-label="Очистить поиск">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M18 6 6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+
+          <button id="viewToggleBtn" class="icon-pill glass" type="button" title="Список мест" aria-label="Переключить вид">
+            <span id="viewToggleIcon"></span>
+          </button>
+
+          <button id="settingsBtn" class="icon-pill glass" type="button" title="Настройки" aria-label="Настройки">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Выпадающие результаты поиска -->
+        <div id="searchResults" class="search-results glass hidden"></div>
+
+        <!-- Чипсы фильтров по статусу -->
+        <div class="filter-strip" id="statusFilterStrip">
+          <button class="chip glass active" data-status="all" type="button">
+            <span>Все</span>
+            <span class="chip-count" data-count="all">0</span>
+          </button>
+          <button class="chip glass chip-wishlist" data-status="wishlist" type="button">
+            <span class="dot dot-wishlist"></span>
+            <span>Хотим</span>
+            <span class="chip-count" data-count="wishlist">0</span>
+          </button>
+          <button class="chip glass chip-loved" data-status="loved" type="button">
+            <span class="dot dot-loved"></span>
+            <span>Любимые</span>
+            <span class="chip-count" data-count="loved">0</span>
+          </button>
+          <button class="chip glass chip-disliked" data-status="disliked" type="button">
+            <span class="dot dot-disliked"></span>
+            <span>Не зашло</span>
+            <span class="chip-count" data-count="disliked">0</span>
+          </button>
+          <button class="chip glass chip-cat-toggle" id="catFilterToggle" type="button" aria-label="Фильтр по категориям">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6h16M7 12h10M10 18h4"/>
+            </svg>
+            <span id="catFilterToggleText">Фильтр</span>
+          </button>
+        </div>
+
+        <!-- Фильтры по категориям (раскрываются) -->
+        <div class="filter-strip hidden" id="categoryFilterStrip">
+          <button class="chip glass active" data-category="all" type="button">Все</button>
+          <button class="chip glass" data-category="coffee" type="button">Кофе</button>
+          <button class="chip glass" data-category="food" type="button">Рестораны</button>
+          <button class="chip glass" data-category="walk" type="button">Прогулки</button>
+          <button class="chip glass" data-category="fun" type="button">Досуг</button>
+          <button class="chip glass" data-category="trip" type="button">Поездки</button>
+          <button class="chip glass" data-category="other" type="button">Другое</button>
+        </div>
+      </div>
+
+      <!-- Переключатель партнёра (в Telegram скрывается, определяется автоматически по ID) -->
+      <div id="partnerSwitcher" class="partner-switcher glass" title="Переключить профиль для теста">
+        <button class="partner-pill active" data-partner="partner1" type="button">
+          <span class="avatar-dot avatar-p1">Ж</span>
+          <span class="partner-name">Женя</span>
+        </button>
+        <button class="partner-pill" data-partner="partner2" type="button">
+          <span class="avatar-dot avatar-p2">В</span>
+          <span class="partner-name">Викуля</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Режим списка -->
+    <section id="listView" class="list-view hidden">
+      <div class="list-container">
+        <div class="list-header">
+          <h2 id="listTitle">Все места</h2>
+          <span id="listSubtitle" class="muted">0 мест</span>
+        </div>
+        <div id="placesList" class="places-list"></div>
+      </div>
+    </section>
+
+    <!-- Плавающие кнопки действий справа внизу -->
+    <div id="fabGroup" class="fab-group">
+      <button id="randomPlaceBtn" class="fab fab-secondary glass" type="button" title="Случайное место из «Хотим сходить»" aria-label="Случайное место">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+        </svg>
+      </button>
+      <button id="locateBtn" class="fab fab-secondary glass" type="button" title="Центрировать карту" aria-label="Моё местоположение">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+        </svg>
+      </button>
+      <button id="addPlaceFab" class="fab fab-primary" type="button">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+        <span>Добавить</span>
+      </button>
+    </div>
+
+    <!-- Быстрое добавление при клике на карту -->
+    <div id="quickAddToast" class="quick-add-toast glass hidden">
+      <div class="quick-add-pin-icon">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+          <circle cx="12" cy="10" r="3"/>
+        </svg>
+      </div>
+      <div class="quick-add-info">
+        <strong>Добавить сюда?</strong>
+        <span id="quickAddAddr" class="muted">Определяем адрес…</span>
+      </div>
+      <button id="quickAddConfirmBtn" class="btn btn-primary btn-sm" type="button">Добавить</button>
+      <button id="quickAddCloseBtn" class="icon-clear" type="button" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Превью Telegram-уведомления для партнёра -->
+    <div id="tgNotifyPreview" class="tg-notify-preview hidden" role="status" aria-live="polite">
+      <div class="tg-notify-avatar">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m22 2-7 20-4-9-9-4Z"/>
+          <path d="M22 2 11 13"/>
+        </svg>
+      </div>
+      <div class="tg-notify-body">
+        <div class="tg-notify-head">
+          <strong id="tgNotifyTitle">Уведомление в Telegram</strong>
+          <span class="tg-notify-time">сейчас</span>
+        </div>
+        <div id="tgNotifyText" class="tg-notify-text"></div>
+      </div>
+    </div>
+
+    <!-- Компактный тост для быстрых подсказок -->
+    <div id="miniToast" class="mini-toast hidden" role="status"></div>
+
+    <!-- Затемнение под шторкой (на мобильном) -->
+    <div id="sheetBackdrop" class="sheet-backdrop hidden"></div>
+
+    <!-- Карточка выбранного места -->
+    <aside id="placeSheet" class="sheet-panel hidden" aria-modal="true" role="dialog">
+      <div class="sheet-handle"></div>
+      <div class="sheet-content" id="placeSheetContent"></div>
+    </aside>
+
+    <!-- Форма добавления / редактирования места -->
+    <aside id="formSheet" class="sheet-panel hidden" aria-modal="true" role="dialog">
+      <div class="sheet-handle"></div>
+      <div class="sheet-content">
+        <div class="sheet-header">
+          <h2 id="formSheetTitle">Новое место</h2>
+          <button class="icon-btn" id="formCloseBtn" type="button" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <form id="placeForm" class="place-form">
+          <input type="hidden" id="formPlaceId" />
+          <input type="hidden" id="formLat" />
+          <input type="hidden" id="formLng" />
+
+          <label class="field">
+            <span>Название</span>
+            <input id="formName" type="text" required maxlength="80" placeholder="Например: Кофейня Энгельс" />
+          </label>
+
+          <label class="field">
+            <span>Адрес или ориентир</span>
+            <input id="formAddress" type="text" maxlength="140" placeholder="ул. Малышева, 21/4" />
+          </label>
+
+          <div class="field">
+            <span>Статус</span>
+            <div class="segmented" id="formStatusGroup">
+              <button type="button" class="seg-btn active" data-val="wishlist">Хотим</button>
+              <button type="button" class="seg-btn" data-val="loved">Любимое</button>
+              <button type="button" class="seg-btn" data-val="disliked">Не зашло</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span>Категория</span>
+            <div class="category-grid" id="formCategoryGroup">
+              <button type="button" class="cat-btn active" data-val="coffee">Кофе</button>
+              <button type="button" class="cat-btn" data-val="food">Рестораны</button>
+              <button type="button" class="cat-btn" data-val="walk">Прогулки</button>
+              <button type="button" class="cat-btn" data-val="fun">Досуг</button>
+              <button type="button" class="cat-btn" data-val="trip">Поездки</button>
+              <button type="button" class="cat-btn" data-val="other">Другое</button>
+            </div>
+          </div>
+
+          <div class="field" id="initialReviewSection">
+            <span>Твоя оценка и заметка</span>
+            <div class="star-picker" id="formStars">
+              <button type="button" data-star="1" aria-label="1 звезда">★</button>
+              <button type="button" data-star="2" aria-label="2 звезды">★</button>
+              <button type="button" data-star="3" aria-label="3 звезды">★</button>
+              <button type="button" data-star="4" aria-label="4 звезды">★</button>
+              <button type="button" data-star="5" aria-label="5 звёзд">★</button>
+              <span id="formStarsLabel" class="muted small">необязательно</span>
+            </div>
+            <textarea id="formNote" rows="2" maxlength="300" placeholder="Что попробовать, почему хотим сюда или впечатления…"></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost" id="formCancelBtn">Отмена</button>
+            <button type="submit" class="btn btn-primary" id="formSubmitBtn">Сохранить</button>
+          </div>
+        </form>
+      </div>
+    </aside>
+
+    <!-- Настройки -->
+    <aside id="settingsSheet" class="sheet-panel hidden" aria-modal="true" role="dialog">
+      <div class="sheet-handle"></div>
+      <div class="sheet-content">
+        <div class="sheet-header">
+          <h2>Настройки</h2>
+          <button class="icon-btn" id="settingsCloseBtn" type="button" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="settings-body">
+          <div class="settings-card">
+            <div class="settings-card-head">
+              <h3>Оформление</h3>
+              <span id="mapEngineBadge" class="status-tag">Carto Map</span>
+            </div>
+            <div class="segmented" id="themeGroup">
+              <button type="button" class="seg-btn active" data-theme="auto">Авто</button>
+              <button type="button" class="seg-btn" data-theme="light">Светлая</button>
+              <button type="button" class="seg-btn" data-theme="dark">Тёмная</button>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3>Ключ Яндекс Карт</h3>
+            <p class="muted small">
+              Вставь бесплатный JS API-ключ из Кабинета разработчика Яндекса — сразу включится Яндекс-карта с поиском кафе и ресторанов.
+            </p>
+            <div class="inline-field">
+              <input id="settingsYandexKey" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+              <button id="saveYandexKeyBtn" class="btn btn-primary btn-sm" type="button">Применить</button>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3>Имена пары</h3>
+            <div class="two-cols">
+              <label class="field">
+                <span>Партнёр 1</span>
+                <input id="settingsName1" type="text" maxlength="24" />
+              </label>
+              <label class="field">
+                <span>Партнёр 2</span>
+                <input id="settingsName2" type="text" maxlength="24" />
+              </label>
+            </div>
+            <button id="saveNamesBtn" class="btn btn-secondary btn-sm" type="button">Сохранить имена</button>
+          </div>
+
+          <div class="settings-card">
+            <div class="settings-card-head">
+              <h3>Синхронизация</h3>
+              <span id="syncStatusBadge" class="status-tag live">Локально</span>
+            </div>
+            <p id="settingsSyncInfo" class="muted small"></p>
+            <div class="settings-actions">
+              <button id="openSecondTabHintBtn" class="btn btn-secondary btn-sm" type="button">Открыть вторую вкладку</button>
+              <button id="resetDemoBtn" class="btn btn-ghost btn-sm" type="button">Демо-места</button>
+              <button id="clearAllBtn" class="btn btn-danger-ghost btn-sm" type="button">Очистить всё</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="map-adapter.js"></script>
+  <script src="storage.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
