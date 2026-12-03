@@ -26,6 +26,15 @@
     { key: '🥂', label: 'На свидание' },
   ];
 
+  const CRITERIA_META = [
+    { key: 'atmosphere', label: 'Атмосфера' },
+    { key: 'service', label: 'Сервис' },
+    { key: 'food', label: 'Еда' },
+    { key: 'price', label: 'Цена' },
+  ];
+
+  const TOURNAMENT_MIN_PLACES = 4;
+
   const ICONS = {
     list: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>`,
     map: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`,
@@ -555,8 +564,8 @@
 
   function startCategoryTournament(cat) {
     const candidates = getTournamentCandidates(cat);
-    if (candidates.length < 2) {
-      showMiniToast(`Нужно минимум 2 любимых места в категории «${CATEGORY_META[cat]}»`);
+    if (candidates.length < TOURNAMENT_MIN_PLACES) {
+      showMiniToast(`Для турнира нужно минимум ${TOURNAMENT_MIN_PLACES} любимых места в категории «${CATEGORY_META[cat]}»`);
       return;
     }
     const pairs = buildDuelPairs(candidates);
@@ -681,11 +690,12 @@
 
   function renderPodiumBlock(partners) {
     const allCats = Object.keys(CATEGORY_META);
-    const catsWithLoved = allCats.filter((c) => getTournamentCandidates(c).length >= 2);
+    const catsReady = allCats.filter((c) => getTournamentCandidates(c).length >= TOURNAMENT_MIN_PLACES);
+    const catsWithAny = allCats.filter((c) => getTournamentCandidates(c).length > 0);
     const activeCat =
       (state.selectedPodiumCat && CATEGORY_META[state.selectedPodiumCat])
         ? state.selectedPodiumCat
-        : (catsWithLoved[0] || allCats[0]);
+        : (catsReady[0] || catsWithAny[0] || allCats[0]);
     state.selectedPodiumCat = activeCat;
 
     const candidates = getTournamentCandidates(activeCat);
@@ -706,10 +716,19 @@
     const medals = ['🥇', '🥈', '🥉'];
 
     let bodyHtml = '';
-    if (candidates.length < 2) {
+    if (candidates.length < TOURNAMENT_MIN_PLACES) {
+      const need = TOURNAMENT_MIN_PLACES - candidates.length;
+      const pct = Math.min(100, Math.round((candidates.length / TOURNAMENT_MIN_PLACES) * 100));
       bodyHtml = `
-        <div class="muted small" style="padding:8px 2px;">
-          В категории «${CATEGORY_META[activeCat]}» пока ${candidates.length === 1 ? 'только 1 любимое место' : 'нет любимых мест'}. Добавьте минимум 2 любимых места одной категории, чтобы устроить честный турнир!
+        <div class="podium-lock-progress">
+          <div class="podium-lock-head">
+            <span class="muted">Любимых мест в «${CATEGORY_META[activeCat]}»</span>
+            <strong>${candidates.length} / ${TOURNAMENT_MIN_PLACES}</strong>
+          </div>
+          <div class="ach-bar"><div class="ach-bar-fill" style="width:${pct}%"></div></div>
+          <div class="muted small">
+            Добавьте ещё ${need} ${pluralPlaces(need)} в категорию «${CATEGORY_META[activeCat]}», чтобы открыть турнир!
+          </div>
         </div>
       `;
     } else if (!hasVotes) {
@@ -1044,16 +1063,66 @@
       `;
     }
 
+    // Сводка по 4 критериям (показывается, когда нет скрытых оценок и хотя бы один критерий заполнен)
+    let criteriaSummaryHtml = '';
+    if (isVisited && !isPartnerReviewHidden) {
+      const c1 = place.reviews?.partner1?.criteria || {};
+      const c2 = place.reviews?.partner2?.criteria || {};
+      const summaryItems = CRITERIA_META.map((cm) => {
+        const vals = [Number(c1[cm.key] || 0), Number(c2[cm.key] || 0)].filter((v) => v > 0);
+        if (!vals.length) return null;
+        const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+        return {
+          label: cm.label,
+          val: Number.isInteger(avg) ? String(avg) : avg.toFixed(1),
+          pct: Math.round((avg / 5) * 100),
+        };
+      }).filter(Boolean);
+
+      if (summaryItems.length) {
+        criteriaSummaryHtml = `
+          <div class="criteria-summary-card">
+            ${summaryItems.map((it) => `
+              <div class="crit-sum-item">
+                <div class="crit-sum-head">
+                  <span class="crit-sum-name">${it.label}</span>
+                  <span class="crit-sum-val">${it.val}</span>
+                </div>
+                <div class="crit-sum-bar"><div class="crit-sum-fill" style="width:${it.pct}%"></div></div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
     const reviewsHtml = partnerOrder.map((pid) => {
       const p = partners[pid];
       const avatarClass = pid === 'partner1' ? 'avatar-p1' : 'avatar-p2';
-      const rev = place.reviews?.[pid] || { rating: 0, note: '' };
+      const rev = place.reviews?.[pid] || { rating: 0, note: '', criteria: {} };
+      const revCrit = rev.criteria || {};
       const isMe = pid === myPid;
 
       if (isMe) {
         const starsHtml = [1, 2, 3, 4, 5].map((s) =>
           `<button type="button" class="${s <= (rev.rating || 0) ? 'filled' : ''}" data-my-star="${s}" aria-label="${s}">★</button>`
         ).join('');
+        const criteriaEditorHtml = isWishlist ? '' : `
+          <div class="criteria-editor" id="myCriteriaEditor">
+            ${CRITERIA_META.map((cm) => {
+              const cur = Number(revCrit[cm.key] || 0);
+              const dots = [1, 2, 3, 4, 5].map((n) =>
+                `<button type="button" class="crit-dot-btn ${n <= cur ? 'filled' : ''}" data-crit="${cm.key}" data-val="${n}" aria-label="${cm.label} ${n}">${n}</button>`
+              ).join('');
+              return `
+                <div class="crit-row">
+                  <span class="crit-label">${cm.label}</span>
+                  <div class="crit-dots">${dots}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
         const saveLabel = isWishlist
           ? 'Сохранить заметку'
           : (isPartnerReviewHidden ? 'Сохранить и раскрыть!' : 'Сохранить отзыв');
@@ -1068,6 +1137,7 @@
               <span class="small muted">${isWishlist ? 'планы и идеи' : (rev.rating ? `${rev.rating} из 5` : 'оцени место')}</span>
             </div>
             ${isWishlist ? '' : `<div class="star-picker" id="myReviewStars">${starsHtml}</div>`}
+            ${criteriaEditorHtml}
             <textarea id="myReviewNote" rows="2" maxlength="300" placeholder="${isWishlist ? 'Что хотим здесь попробовать или когда сходим…' : 'Что запомнилось больше всего?'}">${escapeHtml(rev.note || '')}</textarea>
             <div style="display:flex;justify-content:flex-end;margin-top:8px;">
               <button type="button" class="btn btn-primary btn-sm" id="saveMyReviewBtn">${saveLabel}</button>
@@ -1099,6 +1169,16 @@
         ? `<span class="stars-readonly">${'★'.repeat(rev.rating)}${'☆'.repeat(5 - rev.rating)}</span>`
         : `<span class="small muted">${isWishlist ? 'в планах' : 'ещё без оценки'}</span>`;
 
+      const partnerCritPills = !isWishlist
+        ? CRITERIA_META
+            .map((cm) => {
+              const v = Number(revCrit[cm.key] || 0);
+              return v > 0 ? `<span class="partner-crit-pill">${cm.label} <strong>${v}</strong></span>` : '';
+            })
+            .filter(Boolean)
+            .join('')
+        : '';
+
       return `
         <div class="review-card">
           <div class="review-card-head">
@@ -1108,6 +1188,7 @@
             </div>
             ${readonlyStars}
           </div>
+          ${partnerCritPills ? `<div class="partner-crit-pills">${partnerCritPills}</div>` : ''}
           <div class="review-note-text ${rev.note ? 'has-quote' : 'muted small'}">${rev.note ? `«${escapeHtml(rev.note)}»` : 'Пока без заметки'}</div>
         </div>
       `;
@@ -1256,6 +1337,7 @@
         <span>${isWishlist ? 'вишлист' : avgStr}</span>
       </div>
       ${matchBannerHtml}
+      ${criteriaSummaryHtml}
       <div class="reviews-stack">${reviewsHtml}</div>
 
       <div class="section-label">
@@ -1467,7 +1549,9 @@
       });
     });
 
-    let draftRating = place.reviews?.[state.currentPartner]?.rating || 0;
+    let draftRating = Number(place.reviews?.[state.currentPartner]?.rating || 0);
+    const draftCriteria = { ...(place.reviews?.[state.currentPartner]?.criteria || {}) };
+
     const starBtns = document.querySelectorAll('#myReviewStars [data-my-star]');
     starBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1478,27 +1562,48 @@
       });
     });
 
+    document.querySelectorAll('#myCriteriaEditor [data-crit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.crit;
+        const val = Number(btn.dataset.val);
+        const nextVal = Number(draftCriteria[key] || 0) === val ? 0 : val;
+        if (nextVal > 0) draftCriteria[key] = nextVal;
+        else delete draftCriteria[key];
+        haptic('light');
+        document.querySelectorAll(`#myCriteriaEditor [data-crit="${key}"]`).forEach((b) => {
+          b.classList.toggle('filled', Number(b.dataset.val) <= nextVal);
+        });
+      });
+    });
+
     document.getElementById('saveMyReviewBtn').addEventListener('click', () => {
       const note = document.getElementById('myReviewNote').value.trim();
       const prevMyRating = Number(place.reviews?.[state.currentPartner]?.rating || 0);
       const otherPidNow = getOtherPartnerId(state.currentPartner);
       const otherRatingNow = Number(place.reviews?.[otherPidNow]?.rating || 0);
 
+      // Если пользователь оценил по критериям, но не выбрал общие звёзды — аккуратно подставим среднее
+      let finalRating = draftRating;
+      if (isVisited && finalRating === 0) {
+        const critVals = Object.values(draftCriteria).map(Number).filter((v) => v > 0);
+        if (critVals.length) {
+          finalRating = Math.round(critVals.reduce((a, b) => a + b, 0) / critVals.length);
+        }
+      }
+
       const updated = {
         ...place,
         reviews: {
           ...(place.reviews || {}),
-          [state.currentPartner]: { rating: draftRating, note },
+          [state.currentPartner]: { rating: finalRating, note, criteria: draftCriteria },
         },
       };
       haptic('medium');
 
       let notifyType = 'review';
-      if (isVisited && draftRating > 0 && otherRatingNow === 0) {
-        // Оценил первым — отправляем тайное уведомление без спойлера!
+      if (isVisited && finalRating > 0 && otherRatingNow === 0) {
         notifyType = 'secret_review';
-      } else if (isVisited && draftRating > 0 && otherRatingNow > 0 && prevMyRating === 0) {
-        // Оценил вторым — оценки раскрываются одновременно!
+      } else if (isVisited && finalRating > 0 && otherRatingNow > 0 && prevMyRating === 0) {
         notifyType = 'reveal_review';
         showMiniToast('Оценки раскрыты!');
       }
@@ -1511,7 +1616,7 @@
       notifyAction({
         action: notifyType,
         place: updated,
-        rating: draftRating,
+        rating: finalRating,
         otherRating: otherRatingNow,
         note,
       });
